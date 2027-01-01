@@ -3,6 +3,7 @@ package com.fluffy.keyboard
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
 import android.graphics.drawable.BitmapDrawable
 import android.os.Bundle
 import android.provider.Settings
@@ -18,7 +19,8 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.inputmethod.InputMethodManager
-import kotlin.math.hypot
+import kotlin.math.cos
+import kotlin.math.sin
 import kotlin.random.Random
 
 class FluffyKeyboardService : InputMethodService() {
@@ -48,6 +50,24 @@ private val emojiPages = listOf(
     page.codePoints().toArray().map { String(Character.toChars(it)) }.chunked(10)
 }
 
+private val emojiFor = ("love=❤ happy=😄 sad=😢 laugh=😂 haha=😂 lol=🤣 cry=😭 angry=😡 " +
+    "hello=👋 hi=👋 bye=👋 thanks=🙏 thank=🙏 please=🙏 pray=🙏 good=👍 okay=👌 yes=✅ no=❌ " +
+    "morning=🌞 night=🌙 sleep=😴 food=🍲 eat=🍽 tea=🍵 coffee=☕ cake=🍰 birthday=🎂 " +
+    "party=🎉 school=🏫 book=📚 home=🏠 car=🚗 work=💼 money=💰 phone=📱 music=🎵 game=🎮 " +
+    "rain=🌧 sun=☀ flower=🌸 dog=🐶 cat=🐱 baby=👶 fire=🔥 star=⭐ kiss=😘 hug=🤗 " +
+    "sorry=😔 cool=😎 sick=🤒 tired=😩 wow=😮 god=🙏 christmas=🎄 year=🎆")
+    .split(" ").associate { it.substringBefore("=") to it.substringAfter("=") }
+
+private val fontNames = listOf("Elegant", "Handwriting", "Casual", "Classic", "Typewriter", "Bold")
+private val fonts = listOf(
+    Typeface.create("serif", Typeface.ITALIC),
+    Typeface.create("cursive", Typeface.BOLD),
+    Typeface.create("casual", Typeface.NORMAL),
+    Typeface.create("serif", Typeface.NORMAL),
+    Typeface.create("serif-monospace", Typeface.NORMAL),
+    Typeface.DEFAULT_BOLD
+)
+
 private val themes = listOf(
     Theme(c("#8E3F5F"), intArrayOf(c("#F4A6C0"), c("#FBE3EC"), c("#F3B49B")), c("#4A1F2E")),
     Theme(c("#6B3A86"), intArrayOf(c("#C9A7EE"), c("#F6EFFF"), c("#F2A9DA")), c("#35184A")),
@@ -64,14 +84,18 @@ private class Key(val label: String, val weight: Float = 1f, val word: Boolean =
     var color = 0
 }
 
-private class FluffyView(private val service: InputMethodService) : View(service) {
+private class FluffyView(c: Context) : View(c) {
+    private val service get() = context as InputMethodService
+    private val preview get() = context !is InputMethodService
     private val d = resources.displayMetrics.density
-    private val prefs = service.getSharedPreferences("fluffy", Context.MODE_PRIVATE)
+    private val prefs = context.getSharedPreferences("fluffy", Context.MODE_PRIVATE)
     private var themeIndex = prefs.getInt("theme", 0) % themes.size
     private val theme get() = themes[themeIndex]
     private var shift = false
     private var symbols = false
     private var emoji = -1
+    private var tools = false
+    private var hint = "😊"
     private var words = listOf("I", "the", "you")
     private var rows = listOf<List<Key>>()
     private val cache = HashMap<String, Bitmap>()
@@ -103,6 +127,12 @@ private class FluffyView(private val service: InputMethodService) : View(service
 
     private fun letters(s: String) = s.map { Key(it.toString()) }
 
+    fun refresh() {
+        themeIndex = prefs.getInt("theme", 0) % themes.size
+        build()
+        requestLayout()
+    }
+
     fun reload() {
         themeIndex = prefs.getInt("theme", 0) % themes.size
         build()
@@ -125,12 +155,16 @@ private class FluffyView(private val service: InputMethodService) : View(service
 
     fun suggest() {
         if (!prefs.getBoolean("suggest", true)) return
+        val last = service.currentInputConnection?.getTextBeforeCursor(30, 0)?.toString()
+            ?.trimEnd()?.takeLastWhile { it.isLetter() }?.lowercase() ?: ""
+        val icon = if (secret()) "😊" else emojiFor[last] ?: "😊"
         val start = if (secret()) "" else current()
         val learned = prefs.all.keys.filter { it.startsWith("w_") }
             .sortedByDescending { prefs.getInt(it, 0) }.map { it.drop(2) }
         val found = (learned + common).distinct()
             .filter { it.startsWith(start, true) && it != start }.take(3)
-        if (found != words) {
+        if (found != words || icon != hint) {
+            hint = icon
             words = found
             build()
         }
@@ -142,7 +176,19 @@ private class FluffyView(private val service: InputMethodService) : View(service
         prefs.edit().putInt("w_$word", prefs.getInt("w_$word", 0) + 1).apply()
     }
 
+    private fun strip(): List<Key> = when {
+        tools -> listOf("◀", "Theme", "Font", "Copy", "Cut", "Paste", "All", "Size", "⚙").map { Key(it) }
+        prefs.getBoolean("suggest", true) ->
+            listOf(Key("☰")) + words.map { Key(it, 3f, true) } + Key(hint, 1.5f)
+        else -> listOf(Key("☰"), Key("😊"))
+    }
+
+    private fun edit(action: Int) {
+        service.currentInputConnection?.performContextMenuAction(action)
+    }
+
     private fun build() {
+        text.typeface = fonts[prefs.getInt("font", 0)]
         val top = letters("1234567890")
         val middle = if (symbols)
             listOf(letters("@#$%&-+()/"), letters("*\"':;!?_="))
@@ -153,14 +199,13 @@ private class FluffyView(private val service: InputMethodService) : View(service
             Key("⌫", 1.5f)
         val bottom = listOf(
             Key(if (symbols) "ABC" else "?123", 1.5f), Key(","), Key("😊"),
-            Key("⚙"), Key("🌐"), Key("space", 3f), Key("."), Key("↵", 1.5f)
+            Key("🌐"), Key("space", 4f), Key("."), Key("↵", 1.5f)
         )
         var all = middle + listOf(third, bottom)
         if (prefs.getBoolean("numbers", true) || symbols) all = listOf(top) + all
         if (emoji >= 0) all = emojiPages[emoji].map { row -> row.map { Key(it) } } +
             listOf(listOf(Key("ABC", 2f), Key("more", 2f), Key("space", 4f), Key("⌫", 2f)))
-        else if (prefs.getBoolean("suggest", true))
-            all = listOf(words.map { Key(it, word = true) }) + all
+        else all = listOf(strip()) + all
         rows = all
         rows.forEachIndexed { r, row ->
             row.forEachIndexed { i, key ->
@@ -174,7 +219,8 @@ private class FluffyView(private val service: InputMethodService) : View(service
     override fun onMeasure(widthSpec: Int, heightSpec: Int) {
         setMeasuredDimension(
             MeasureSpec.getSize(widthSpec),
-            (rows.size * (48 + prefs.getInt("size", 1) * 6) * d).toInt() + bottomInset
+            if (preview) ((180 + prefs.getInt("size", 1) * 25) * d).toInt()
+            else (rows.size * (48 + prefs.getInt("size", 1) * 6) * d).toInt() + bottomInset
         )
     }
 
@@ -192,8 +238,8 @@ private class FluffyView(private val service: InputMethodService) : View(service
             val y = 4 * d + r * rowHeight
             for (key in row) {
                 key.box.set(
-                    x + 2 * d, y + 4 * d,
-                    x + unit * key.weight - 2 * d, y + rowHeight - 4 * d
+                    x + 3.5f * d, y + 5 * d,
+                    x + unit * key.weight - 3.5f * d, y + rowHeight - 5 * d
                 )
                 x += unit * key.weight
             }
@@ -234,6 +280,7 @@ private class FluffyView(private val service: InputMethodService) : View(service
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (preview) return false
         val i = event.actionIndex
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
@@ -268,6 +315,25 @@ private class FluffyView(private val service: InputMethodService) : View(service
             }
             "😊" -> { emoji = 0; build(); requestLayout() }
             "more" -> { emoji = (emoji + 1) % emojiPages.size; build() }
+            "☰" -> { tools = true; build() }
+            "◀" -> { tools = false; build() }
+            "Theme" -> {
+                themeIndex = (themeIndex + 1) % themes.size
+                prefs.edit().putInt("theme", themeIndex).apply()
+                build()
+            }
+            "Font" -> {
+                prefs.edit().putInt("font", (prefs.getInt("font", 0) + 1) % fonts.size).apply()
+                build()
+            }
+            "Size" -> {
+                prefs.edit().putInt("size", (prefs.getInt("size", 1) + 1) % 3).apply()
+                requestLayout()
+            }
+            "Copy" -> edit(android.R.id.copy)
+            "Cut" -> edit(android.R.id.cut)
+            "Paste" -> edit(android.R.id.paste)
+            "All" -> edit(android.R.id.selectAll)
             "⚙" -> service.startActivity(
                 Intent(service, SettingsActivity::class.java)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -316,72 +382,89 @@ private fun mix(a: Int, b: Int, t: Float) = Color.rgb(
     )
 
 private fun furBitmap(d: Float, w: Int, h: Int, color: Int): Bitmap {
-            val pad = 5 * d
-            val bitmap = Bitmap.createBitmap(
-                (w + pad * 2).toInt(), (h + pad * 2).toInt(), Bitmap.Config.ARGB_8888
-            )
-            val canvas = Canvas(bitmap)
-            val random = Random(color + w * 31)
-            val body = RectF(pad, pad, pad + w, pad + h)
-            val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    val pad = 6 * d
+    val bitmap = Bitmap.createBitmap(
+        (w + pad * 2).toInt(), (h + pad * 2).toInt(), Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bitmap)
+    val random = Random(color + w * 31 + h)
+    val body = RectF(pad + d, pad + d, pad + w - d, pad + h - d)
+    val round = 13 * d
 
-            paint.color = mix(color, Color.BLACK, 0.12f)
-            paint.setShadowLayer(3 * d, 0f, 2 * d, 0x66000000)
-            canvas.drawRoundRect(body, 11 * d, 11 * d, paint)
-            paint.clearShadowLayer()
+    // soft shadow and fuzzy base
+    val base = Paint(Paint.ANTI_ALIAS_FLAG)
+    base.maskFilter = BlurMaskFilter(4 * d, BlurMaskFilter.Blur.NORMAL)
+    base.color = 0x55000000
+    canvas.drawRoundRect(RectF(body).apply { offset(0f, 3 * d) }, round, round, base)
+    base.maskFilter = BlurMaskFilter(2.5f * d, BlurMaskFilter.Blur.NORMAL)
+    base.color = color
+    canvas.drawRoundRect(body, round, round, base)
 
-            paint.style = Paint.Style.STROKE
-            paint.strokeCap = Paint.Cap.ROUND
-            val path = Path()
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+    }
+    val path = Path()
 
-            fun strand(x: Float, y: Float) {
-                val dx = x - body.centerX()
-                val dy = y - body.centerY()
-                val far = hypot(dx, dy) + 1f
-                val length = (3 + random.nextFloat() * 4) * d
-                val endX = x + dx / far * length + (random.nextFloat() - 0.5f) * 4 * d
-                val endY = y + dy / far * length + random.nextFloat() * 2 * d
-                paint.color = if (random.nextFloat() < 0.65f)
-                    mix(color, Color.WHITE, random.nextFloat() * 0.75f)
-                else
-                    mix(color, Color.BLACK, random.nextFloat() * 0.18f)
-                paint.alpha = 210
-                paint.strokeWidth = (0.4f + random.nextFloat() * 0.6f) * d
-                path.reset()
-                path.moveTo(x, y)
-                path.quadTo(
-                    (x + endX) / 2 + (random.nextFloat() - 0.5f) * 3 * d,
-                    (y + endY) / 2 - random.nextFloat() * 2 * d,
-                    endX, endY
-                )
-                canvas.drawPath(path, paint)
+    fun strand(x: Float, y: Float, angle: Float, length: Float, tint: Int, alpha: Int) {
+        val bend = (random.nextFloat() - 0.5f) * 1.6f
+        paint.color = tint
+        paint.alpha = alpha
+        paint.strokeWidth = (0.3f + random.nextFloat() * 0.55f) * d
+        path.reset()
+        path.moveTo(x, y)
+        path.quadTo(
+            x + cos(angle + bend) * length * 0.6f, y + sin(angle + bend) * length * 0.6f,
+            x + cos(angle) * length, y + sin(angle) * length)
+        canvas.drawPath(path, paint)
+    }
+
+    // hair flows in gentle swirls
+    fun flow(x: Float, y: Float) =
+        1.3f + sin(x / (9 * d) + color % 7) * 1.1f + cos(y / (11 * d)) * 0.9f
+
+    val area = w * h / (d * d)
+    for (layer in 0..2) {
+        repeat((area * floatArrayOf(0.5f, 0.6f, 0.35f)[layer]).toInt()) {
+            val x = body.left + d + random.nextFloat() * (body.width() - 2 * d)
+            val y = body.top + d + random.nextFloat() * (body.height() - 2 * d)
+            val light = (1f - (y - body.top) / body.height()) * 0.35f
+            val tint = when (layer) {
+                0 -> mix(color, Color.BLACK, random.nextFloat() * 0.16f)
+                1 -> mix(color, Color.WHITE, light + random.nextFloat() * 0.35f)
+                else -> mix(color, Color.WHITE, 0.6f + random.nextFloat() * 0.4f)
             }
+            strand(x, y, flow(x, y) + (random.nextFloat() - 0.5f) * 0.7f,
+                (3.5f + random.nextFloat() * 4) * d, tint, if (layer == 2) 150 else 190)
+        }
+    }
 
-            val count = (w * h / (d * d) * 0.8f).toInt()
-            repeat(count) {
-                strand(
-                    body.left + 2 * d + random.nextFloat() * (w - 4 * d),
-                    body.top + 2 * d + random.nextFloat() * (h - 4 * d)
-                )
-            }
-            repeat(((w + h) / d).toInt()) {
-                val x = body.left + random.nextFloat() * w
-                val y = body.top + random.nextFloat() * h
-                strand(x, if (it % 2 == 0) body.top + 2 * d else body.bottom - 3 * d)
-                strand(if (it % 2 == 0) body.left + 2 * d else body.right - 2 * d, y)
-            }
-            return bitmap
+    // wispy tips all around the edge
+    repeat(((w + h) * 1.3f / d).toInt()) {
+        val side = it % 4
+        val t = 0.06f + random.nextFloat() * 0.88f
+        val x = when (side) { 0, 1 -> body.left + t * body.width()
+            2 -> body.left + 2 * d else -> body.right - 2 * d }
+        val y = when (side) { 0 -> body.top + 2 * d
+            1 -> body.bottom - 2 * d else -> body.top + t * body.height() }
+        val out = floatArrayOf(-1.57f, 1.57f, 3.14f, 0f)[side]
+        strand(x, y, out + (random.nextFloat() - 0.5f) * 1.8f,
+            (3 + random.nextFloat() * 4) * d,
+            mix(color, Color.WHITE, random.nextFloat() * 0.6f), 170)
+    }
+    return bitmap
 }
 
-
 class SettingsActivity : Activity() {
+    // kept here so the preview keeps listening for changes
+    private var watcher: SharedPreferences.OnSharedPreferenceChangeListener? = null
+
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         val d = resources.displayMetrics.density
         val prefs = getSharedPreferences("fluffy", Context.MODE_PRIVATE)
         val list = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding((16 * d).toInt(), (48 * d).toInt(), (16 * d).toInt(), (48 * d).toInt())
+            setPadding((16 * d).toInt(), 0, (16 * d).toInt(), (48 * d).toInt())
         }
         fun title(t: String) = list.addView(TextView(this).apply {
             text = t
@@ -415,6 +498,14 @@ class SettingsActivity : Activity() {
                 Toast.makeText(this, names[i] + " theme chosen", Toast.LENGTH_SHORT).show()
             }
         }
+        title("Fonts")
+        fontNames.forEachIndexed { i, name ->
+            fur(name, c("#FBE3EC"), ink) {
+                prefs.edit().putInt("font", i).apply()
+                Toast.makeText(this, name + " font chosen", Toast.LENGTH_SHORT).show()
+            }
+            (list.getChildAt(list.childCount - 1) as Button).typeface = fonts[i]
+        }
         title("Preferences")
         fun toggle(t: String, key: String) = list.addView(Switch(this).apply {
             text = t
@@ -436,6 +527,15 @@ class SettingsActivity : Activity() {
             prefs.all.keys.filter { it.startsWith("w_") }.forEach { edit.remove(it) }
             edit.apply()
         }
-        setContentView(ScrollView(this).apply { addView(list) })
+        val sample = FluffyView(this)
+        watcher = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> sample.refresh() }
+        prefs.registerOnSharedPreferenceChangeListener(watcher)
+        setContentView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, (40 * d).toInt(), 0, 0)
+            addView(sample, LinearLayout.LayoutParams(-1, -2))
+            addView(ScrollView(context).apply { addView(list) },
+                LinearLayout.LayoutParams(-1, 0, 1f))
+        })
     }
 }
