@@ -84,11 +84,11 @@ private class Key(val label: String, val weight: Float = 1f, val word: Boolean =
     var color = 0
 }
 
-private class FluffyView(c: Context) : View(c) {
+private class FluffyView(c: Context, store: String = "fluffy") : View(c) {
     private val service get() = context as InputMethodService
     private val preview get() = context !is InputMethodService
     private val d = resources.displayMetrics.density
-    private val prefs = context.getSharedPreferences("fluffy", Context.MODE_PRIVATE)
+    private val prefs = context.getSharedPreferences(store, Context.MODE_PRIVATE)
     private var themeIndex = prefs.getInt("theme", 0) % themes.size
     private val theme get() = themes[themeIndex]
     private var shift = false
@@ -461,7 +461,17 @@ class SettingsActivity : Activity() {
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         val d = resources.displayMetrics.density
-        val prefs = getSharedPreferences("fluffy", Context.MODE_PRIVATE)
+        val saved = getSharedPreferences("fluffy", Context.MODE_PRIVATE)
+        // choices are held in a draft until Apply is tapped
+        val prefs = getSharedPreferences("draft", Context.MODE_PRIVATE)
+        prefs.edit()
+            .putInt("theme", saved.getInt("theme", 0))
+            .putInt("font", saved.getInt("font", 0))
+            .putInt("size", saved.getInt("size", 1))
+            .putBoolean("numbers", saved.getBoolean("numbers", true))
+            .putBoolean("vibrate", saved.getBoolean("vibrate", true))
+            .putBoolean("suggest", saved.getBoolean("suggest", true))
+            .apply()
         val list = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding((16 * d).toInt(), 0, (16 * d).toInt(), (48 * d).toInt())
@@ -495,14 +505,14 @@ class SettingsActivity : Activity() {
         themes.forEachIndexed { i, theme ->
             fur(names[i], theme.fur[0], theme.text) {
                 prefs.edit().putInt("theme", i).apply()
-                Toast.makeText(this, names[i] + " theme chosen", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, names[i] + " theme in preview", Toast.LENGTH_SHORT).show()
             }
         }
         title("Fonts")
         fontNames.forEachIndexed { i, name ->
             fur(name, c("#FBE3EC"), ink) {
                 prefs.edit().putInt("font", i).apply()
-                Toast.makeText(this, name + " font chosen", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, name + " font in preview", Toast.LENGTH_SHORT).show()
             }
             (list.getChildAt(list.childCount - 1) as Button).typeface = fonts[i]
         }
@@ -519,21 +529,35 @@ class SettingsActivity : Activity() {
         listOf("Short", "Medium", "Tall").forEachIndexed { i, name ->
             fur(name, c("#C9A7EE"), ink) {
                 prefs.edit().putInt("size", i).apply()
-                Toast.makeText(this, name + " keys chosen", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, name + " keys in preview", Toast.LENGTH_SHORT).show()
             }
         }
         fur("Clear learned words", c("#FBE3EC"), ink) {
-            val edit = prefs.edit()
-            prefs.all.keys.filter { it.startsWith("w_") }.forEach { edit.remove(it) }
+            val edit = saved.edit()
+            saved.all.keys.filter { it.startsWith("w_") }.forEach { edit.remove(it) }
             edit.apply()
         }
-        val sample = FluffyView(this)
+        val sample = FluffyView(this, "draft")
         watcher = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> sample.refresh() }
         prefs.registerOnSharedPreferenceChangeListener(watcher)
         setContentView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(0, (40 * d).toInt(), 0, 0)
             addView(sample, LinearLayout.LayoutParams(-1, -2))
+            addView(Button(context).apply {
+                text = "✔ Apply to my keyboard"
+                setOnClickListener {
+                    saved.edit()
+                        .putInt("theme", prefs.getInt("theme", 0))
+                        .putInt("font", prefs.getInt("font", 0))
+                        .putInt("size", prefs.getInt("size", 1))
+                        .putBoolean("numbers", prefs.getBoolean("numbers", true))
+                        .putBoolean("vibrate", prefs.getBoolean("vibrate", true))
+                        .putBoolean("suggest", prefs.getBoolean("suggest", true))
+                        .apply()
+                    Toast.makeText(context, "Applied", Toast.LENGTH_SHORT).show()
+                }
+            }, LinearLayout.LayoutParams(-1, -2))
             addView(ScrollView(context).apply { addView(list) },
                 LinearLayout.LayoutParams(-1, 0, 1f))
         })
