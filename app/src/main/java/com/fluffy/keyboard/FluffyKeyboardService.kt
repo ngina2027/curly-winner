@@ -68,6 +68,8 @@ private val fonts = listOf(
     Typeface.DEFAULT_BOLD
 )
 
+private val patternNames = listOf("Mixed", "Row stripes", "Column stripes", "Checker", "Two-tone", "One colour")
+
 private val themes = listOf(
     Theme(c("#8E3F5F"), intArrayOf(c("#F4A6C0"), c("#FBE3EC"), c("#F3B49B")), c("#4A1F2E")),
     Theme(c("#6B3A86"), intArrayOf(c("#C9A7EE"), c("#F6EFFF"), c("#F2A9DA")), c("#35184A")),
@@ -94,7 +96,7 @@ private class FluffyView(c: Context, store: String = "fluffy") : View(c) {
     private var shift = false
     private var symbols = false
     private var emoji = -1
-    private var tools = false
+    private var panel = 0
     private var hint = "😊"
     private var words = listOf("I", "the", "you")
     private var rows = listOf<List<Key>>()
@@ -177,7 +179,9 @@ private class FluffyView(c: Context, store: String = "fluffy") : View(c) {
     }
 
     private fun strip(): List<Key> = when {
-        tools -> listOf("◀", "Theme", "Font", "Copy", "Cut", "Paste", "All", "Size", "⚙").map { Key(it) }
+        panel == 1 -> listOf("◀", "Theme", "Pattern", "Font", "Paste▾", "Size", "⚙").map { Key(it) }
+        panel == 2 -> listOf("◀", "Copy", "Cut", "Paste", "All").map { Key(it) }
+        panel == 3 -> listOf("◀", "Lower", "Taller", "Middle", "Left", "Right", "Full").map { Key(it) }
         prefs.getBoolean("suggest", true) ->
             listOf(Key("☰")) + words.map { Key(it, 3f, true) } + Key(hint, 1.5f)
         else -> listOf(Key("☰"), Key("😊"))
@@ -185,6 +189,13 @@ private class FluffyView(c: Context, store: String = "fluffy") : View(c) {
 
     private fun edit(action: Int) {
         service.currentInputConnection?.performContextMenuAction(action)
+    }
+
+    private fun resize(name: String, value: Int) {
+        prefs.edit().putInt(name, value).apply()
+        place()
+        requestLayout()
+        invalidate()
     }
 
     private fun build() {
@@ -209,7 +220,16 @@ private class FluffyView(c: Context, store: String = "fluffy") : View(c) {
         rows = all
         rows.forEachIndexed { r, row ->
             row.forEachIndexed { i, key ->
-                key.color = theme.fur[(r * 2 + i * i + i / 3) % theme.fur.size]
+                val special = key.label.length > 1 || key.label in listOf("⇧", "⌫", "↵")
+                val n = when (prefs.getInt("pattern", 0)) {
+                    1 -> r
+                    2 -> i
+                    3 -> (r + i) % 2
+                    4 -> if (special) 2 else 1
+                    5 -> 0
+                    else -> r * 2 + i * i + i / 3
+                }
+                key.color = theme.fur[n % theme.fur.size]
             }
         }
         if (width > 0) place()
@@ -230,11 +250,14 @@ private class FluffyView(c: Context, store: String = "fluffy") : View(c) {
     }
 
     private fun place() {
+        val mode = prefs.getInt("mode", 0)
+        val span = if (mode == 0) width.toFloat() else width * 0.82f
+        val left = when (mode) { 1 -> (width - span) / 2; 3 -> width - span; else -> 0f }
         val rowHeight = (height - bottomInset - 8 * d) / rows.size
         rows.forEachIndexed { r, row ->
             val total = row.sumOf { it.weight.toDouble() }.toFloat()
-            val unit = (width - 8 * d) / maxOf(total, 10f)
-            var x = (width - unit * total) / 2
+            val unit = (span - 8 * d) / maxOf(total, 10f)
+            var x = left + (span - unit * total) / 2
             val y = 4 * d + r * rowHeight
             for (key in row) {
                 key.box.set(
@@ -257,7 +280,7 @@ private class FluffyView(c: Context, store: String = "fluffy") : View(c) {
             val b = key.box
             canvas.drawBitmap(
                 furKey(b.width().toInt(), b.height().toInt(), key.color),
-                b.left - 5 * d, b.top - 5 * d, null
+                b.left - 9 * d, b.top - 9 * d, null
             )
             val label = when {
                 key.label == "space" -> "🌻  English  🌸"
@@ -315,8 +338,19 @@ private class FluffyView(c: Context, store: String = "fluffy") : View(c) {
             }
             "😊" -> { emoji = 0; build(); requestLayout() }
             "more" -> { emoji = (emoji + 1) % emojiPages.size; build() }
-            "☰" -> { tools = true; build() }
-            "◀" -> { tools = false; build() }
+            "☰" -> { panel = 1; build() }
+            "◀" -> { panel = if (panel > 1) 1 else 0; build() }
+            "Paste▾" -> { panel = 2; build() }
+            "Pattern" -> {
+                prefs.edit().putInt("pattern", (prefs.getInt("pattern", 0) + 1) % patternNames.size).apply()
+                build()
+            }
+            "Lower" -> resize("size", maxOf(prefs.getInt("size", 1) - 1, 0))
+            "Taller" -> resize("size", minOf(prefs.getInt("size", 1) + 1, 5))
+            "Full" -> resize("mode", 0)
+            "Middle" -> resize("mode", 1)
+            "Left" -> resize("mode", 2)
+            "Right" -> resize("mode", 3)
             "Theme" -> {
                 themeIndex = (themeIndex + 1) % themes.size
                 prefs.edit().putInt("theme", themeIndex).apply()
@@ -326,10 +360,7 @@ private class FluffyView(c: Context, store: String = "fluffy") : View(c) {
                 prefs.edit().putInt("font", (prefs.getInt("font", 0) + 1) % fonts.size).apply()
                 build()
             }
-            "Size" -> {
-                prefs.edit().putInt("size", (prefs.getInt("size", 1) + 1) % 3).apply()
-                requestLayout()
-            }
+            "Size" -> { panel = 3; build() }
             "Copy" -> edit(android.R.id.copy)
             "Cut" -> edit(android.R.id.cut)
             "Paste" -> edit(android.R.id.paste)
@@ -382,12 +413,12 @@ private fun mix(a: Int, b: Int, t: Float) = Color.rgb(
     )
 
 private fun furBitmap(d: Float, w: Int, h: Int, color: Int): Bitmap {
-    val pad = 6 * d
+    val pad = 9 * d
     val bitmap = Bitmap.createBitmap(
         (w + pad * 2).toInt(), (h + pad * 2).toInt(), Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap)
     val random = Random(color + w * 31 + h)
-    val body = RectF(pad + d, pad + d, pad + w - d, pad + h - d)
+    val body = RectF(pad + 2 * d, pad + 2 * d, pad + w - 2 * d, pad + h - 2 * d)
     val round = 13 * d
 
     // soft shadow and fuzzy base
@@ -409,7 +440,7 @@ private fun furBitmap(d: Float, w: Int, h: Int, color: Int): Bitmap {
         val bend = (random.nextFloat() - 0.5f) * 1.6f
         paint.color = tint
         paint.alpha = alpha
-        paint.strokeWidth = (0.3f + random.nextFloat() * 0.55f) * d
+        paint.strokeWidth = (0.25f + random.nextFloat() * 0.45f) * d
         path.reset()
         path.moveTo(x, y)
         path.quadTo(
@@ -424,7 +455,7 @@ private fun furBitmap(d: Float, w: Int, h: Int, color: Int): Bitmap {
 
     val area = w * h / (d * d)
     for (layer in 0..2) {
-        repeat((area * floatArrayOf(0.5f, 0.6f, 0.35f)[layer]).toInt()) {
+        repeat((area * floatArrayOf(0.75f, 0.95f, 0.6f)[layer]).toInt()) {
             val x = body.left + d + random.nextFloat() * (body.width() - 2 * d)
             val y = body.top + d + random.nextFloat() * (body.height() - 2 * d)
             val light = (1f - (y - body.top) / body.height()) * 0.35f
@@ -434,12 +465,12 @@ private fun furBitmap(d: Float, w: Int, h: Int, color: Int): Bitmap {
                 else -> mix(color, Color.WHITE, 0.6f + random.nextFloat() * 0.4f)
             }
             strand(x, y, flow(x, y) + (random.nextFloat() - 0.5f) * 0.7f,
-                (3.5f + random.nextFloat() * 4) * d, tint, if (layer == 2) 150 else 190)
+                (4 + random.nextFloat() * 5) * d, tint, if (layer == 2) 150 else 190)
         }
     }
 
     // wispy tips all around the edge
-    repeat(((w + h) * 1.3f / d).toInt()) {
+    repeat(((w + h) * 2.4f / d).toInt()) {
         val side = it % 4
         val t = 0.06f + random.nextFloat() * 0.88f
         val x = when (side) { 0, 1 -> body.left + t * body.width()
@@ -447,8 +478,8 @@ private fun furBitmap(d: Float, w: Int, h: Int, color: Int): Bitmap {
         val y = when (side) { 0 -> body.top + 2 * d
             1 -> body.bottom - 2 * d else -> body.top + t * body.height() }
         val out = floatArrayOf(-1.57f, 1.57f, 3.14f, 0f)[side]
-        strand(x, y, out + (random.nextFloat() - 0.5f) * 1.8f,
-            (3 + random.nextFloat() * 4) * d,
+          strand(x, y, out + (random.nextFloat() - 0.5f) * 1.8f,
+            (4 + random.nextFloat() * 5) * d,
             mix(color, Color.WHITE, random.nextFloat() * 0.6f), 170)
     }
     return bitmap
@@ -466,6 +497,7 @@ class SettingsActivity : Activity() {
         val prefs = getSharedPreferences("draft", Context.MODE_PRIVATE)
         prefs.edit()
             .putInt("theme", saved.getInt("theme", 0))
+            .putInt("pattern", saved.getInt("pattern", 0))
             .putInt("font", saved.getInt("font", 0))
             .putInt("size", saved.getInt("size", 1))
             .putBoolean("numbers", saved.getBoolean("numbers", true))
@@ -506,6 +538,13 @@ class SettingsActivity : Activity() {
             fur(names[i], theme.fur[0], theme.text) {
                 prefs.edit().putInt("theme", i).apply()
                 Toast.makeText(this, names[i] + " theme in preview", Toast.LENGTH_SHORT).show()
+            }
+        }
+        title("Colour patterns")
+        patternNames.forEachIndexed { i, name ->
+            fur(name, c("#F3B49B"), ink) {
+                prefs.edit().putInt("pattern", i).apply()
+                Toast.makeText(this, name + " in preview", Toast.LENGTH_SHORT).show()
             }
         }
         title("Fonts")
@@ -549,6 +588,7 @@ class SettingsActivity : Activity() {
                 setOnClickListener {
                     saved.edit()
                         .putInt("theme", prefs.getInt("theme", 0))
+                        .putInt("pattern", prefs.getInt("pattern", 0))
                         .putInt("font", prefs.getInt("font", 0))
                         .putInt("size", prefs.getInt("size", 1))
                         .putBoolean("numbers", prefs.getBoolean("numbers", true))
