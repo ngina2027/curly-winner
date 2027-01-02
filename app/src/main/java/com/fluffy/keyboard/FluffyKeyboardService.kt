@@ -573,6 +573,51 @@ private class FluffyView(c: Context, store: String = "fluffy") : View(c) {
         emojiAt(canvas, if (which == 0) pair.first else pair.second, x, y, size, 255)
     }
 
+    private var photoPath = ""
+    private var photo: Bitmap? = null
+
+    private fun drawExtra(canvas: Canvas, bg: Int) {
+        if (bg == 12) {
+            val path = prefs.getString("photo", "") ?: ""
+            if (path != photoPath) {
+                photoPath = path
+                photo = BitmapFactory.decodeFile(path)
+            }
+            val picture = photo ?: return
+            // fill the keyboard without stretching the picture
+            val scale = maxOf(width.toFloat() / picture.width, height.toFloat() / picture.height)
+            val w = picture.width * scale
+            val h = picture.height * scale
+            canvas.drawBitmap(picture, null,
+                RectF((width - w) / 2, (height - h) / 2, (width + w) / 2, (height + h) / 2),
+                Paint(Paint.FILTER_BITMAP_FLAG))
+            return
+        }
+        val colours = when (bg) {
+            7 -> listOf("#FFECD2", "#FCB69F", "#E8A87C")
+            8 -> listOf("#E0FFF4", "#A8EDEA", "#FED6E3")
+            9 -> listOf("#41295A", "#8E2D6B", "#2F0743")
+            10 -> listOf("#FFD1DC", "#FF9BB8", "#E86A92")
+            else -> listOf("#C3B1FF", "#9AD0F5", "#B5F0D0")
+        }.map { c(it) }.toIntArray()
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        paint.shader = LinearGradient(0f, 0f, width.toFloat(), height.toFloat(),
+            colours, null, Shader.TileMode.CLAMP)
+        canvas.drawPaint(paint)
+        if (bg < 10) return
+        val gap = 34 * d
+        for (row in 0..(height / gap).toInt()) for (col in 0..(width / gap).toInt()) {
+            val x = col * gap + (row % 2) * gap / 2
+            val y = row * gap
+            if (bg == 10) emojiAt(canvas, "🤍", x, y, 7 * d, 150)
+            else {
+                petal.color = Color.WHITE
+                petal.alpha = 130
+                canvas.drawCircle(x, y, 6 * d, petal)
+            }
+        }
+    }
+
     private fun drawBackground(canvas: Canvas) {
         val bg = prefs.getInt("bg", 0)
         canvas.drawColor(theme.back)
