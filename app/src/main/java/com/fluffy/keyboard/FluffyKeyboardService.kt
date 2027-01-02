@@ -296,8 +296,13 @@ private class FluffyView(c: Context, store: String = "fluffy") : View(c) {
     override fun onMeasure(widthSpec: Int, heightSpec: Int) {
         setMeasuredDimension(
             MeasureSpec.getSize(widthSpec),
-            if (preview) ((180 + prefs.getInt("size", 1) * 25) * d).toInt()
-            else (rows.size * (48 + prefs.getInt("size", 1) * 6) * d).toInt() + bottomInset
+            run {
+                val column = (MeasureSpec.getSize(widthSpec) - 8 * d) / 10
+                val scale = 0.94f + prefs.getInt("size", 1) * 0.06f
+                val limit = resources.displayMetrics.heightPixels * (if (preview) 0.34f else 0.62f)
+                minOf((rows.size * column * 1.12f * scale + 8 * d).toInt(), limit.toInt()) +
+                    bottomInset
+            }
         )
     }
 
@@ -316,17 +321,20 @@ private class FluffyView(c: Context, store: String = "fluffy") : View(c) {
             else -> width * 0.82f
         }
         val left = when (mode) { 1 -> (width - span) / 2; 3 -> width - span; else -> 0f }
-        val gap = (6.5f - prefs.getInt("gap", 2)) * d
+        val side = 0.1f + (2 - prefs.getInt("gap", 2)) * 0.02f
         val rowHeight = (height - bottomInset - 8 * d) / rows.size
         rows.forEachIndexed { r, row ->
             val total = row.sumOf { it.weight.toDouble() }.toFloat()
-            val unit = (span - 8 * d) / maxOf(total, 10f)
+            val fit = (span - 8 * d) / maxOf(total, 10f)
+            // never let a key become much wider than it is tall
+            val unit = if (parts == 1) minOf(fit, rowHeight / 1.12f) else fit
             var x = left + (span - unit * total) / 2
             val y = 4 * d + r * rowHeight
             for (key in row) {
                 key.box.set(
-                    x + gap, y + gap + 1.5f * d,
-                    x + unit * key.weight - gap, y + rowHeight - gap - 1.5f * d
+                    x + unit * side, y + rowHeight * (side + 0.01f),
+                    x + unit * key.weight - unit * side,
+                    y + rowHeight * (1 - side - 0.01f)
                 )
                 // move each key into its section; the space bar stretches across
                 val strip = r == 0 && emoji < 0
@@ -344,9 +352,82 @@ private class FluffyView(c: Context, store: String = "fluffy") : View(c) {
     }
 
     // Draws one furry key once, then reuses the picture
-    private fun furKey(w: Int, h: Int, color: Int): Bitmap {
+    private val texture: Bitmap? by lazy {
+        try {
+            context.assets.open("fur.png").use { BitmapFactory.decodeStream(it) }
+        } catch (e: java.io.IOException) {
+            null
+        }
+    }
+
+    // tints the fur picture; wide keys stretch only their middle
+    private fun pictureKey(fur: Bitmap, w: Int, h: Int, color: Int): Bitmap {
+        val pad = 9 * d
+        val out = Bitmap.createBitmap(
+            (w + pad * 2).toInt(), (h + pad * 2).toInt(), Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(out)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        paint.colorFilter = PorterDuffColorFilter(
+            mix(color, Color.WHITE, 0.12f), PorterDuff.Mode.MULTIPLY)
+        val mx = w * 0.095f
+        val my = h * 0.095f
+        val to = RectF(pad - mx, pad - my, pad + w + mx, pad + h + my)
+        if (w <= h * 1.3f) canvas.drawBitmap(fur, null, to, paint)
+        else {
+            val cut = fur.width / 3
+            val end = minOf(to.height() * fur.width / fur.height / 3, to.width() / 2)
+            val xs = floatArrayOf(to.left, to.left + end, to.right - end, to.right)
+            for (i in 0..2) canvas.drawBitmap(fur,
+                Rect(cut * i, 0, cut * (i + 1), fur.height),
+                RectF(xs[i], to.top, xs[i + 1], to.bottom), paint)
+        }
+        return out
+    }
+
+    private val sheet: Bitmap? by lazy {
+        try {
+            context.assets.open("furs.png").use { BitmapFactory.decodeStream(it) }
+        } catch (e: java.io.IOException) {
+            null
+        }
+    }
+
+    // which picture fur a key wears; -1 means the theme colours
+    private fun tileFor(b: RectF): Int {
+        val style = prefs.getInt("fur", 0)
+        return when {
+            style == 0 || sheet == null -> -1
+            style <= 16 -> style - 1
+            else -> ((b.centerX() / b.width()).toInt() + (b.top / b.height()).toInt() * 5) % 16
+        }
+    }
+
+    private fun tileKey(all: Bitmap, w: Int, h: Int, tile: Int): Bitmap {
+        val pad = 9 * d
+        val out = Bitmap.createBitmap(
+            (w + pad * 2).toInt(), (h + pad * 2).toInt(), Bitmap.Config.ARGB_8888)
+        val cw = all.width / 4
+        val ch = all.height / 4
+        val x = tile % 4 * cw
+        val y = tile / 4 * ch
+        val mx = w * 0.07f
+        val my = h * 0.07f
+        Canvas(out).drawBitmap(all, Rect(x, y, x + cw, y + ch),
+            RectF(pad - mx, pad - my, pad + w + mx, pad + h + my),
+            Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+        return out
+    }
+
+    private fun furKey(w: Int, h: Int, color: Int, tile: Int): Bitmap {
+        val all = sheet
+        if (tile >= 0 && all != null)
+            return cache.getOrPut("$w,$h,t$tile") { tileKey(all, w, h, tile) }
         val shape = prefs.getInt("shape", 0)
-        return cache.getOrPut("$w,$h,$color,$shape") { furBitmap(d, w, h, color, shape) }
+        return cache.getOrPut("$w,$h,$color,$shape") {
+            val picture = texture
+            if (shape == 0 && picture != null) pictureKey(picture, w, h, color)
+            else furBitmap(d, w, h, color, shape)
+        }
     }
 
     private val petal = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -457,12 +538,13 @@ private class FluffyView(c: Context, store: String = "fluffy") : View(c) {
         for (row in rows) for (key in row) {
             val b = key.box
             canvas.drawBitmap(
-                furKey(b.width().toInt(), b.height().toInt(), key.color),
+                furKey(b.width().toInt(), b.height().toInt(), key.color, tileFor(b)),
                 b.left - 9 * d, b.top - 9 * d, null
             )
             val label = when {
                 key.label == "space" -> "English"
-                shift && key.label.length == 1 -> key.label.uppercase()
+                key.label.length == 1 -> key.label.uppercase()
+                key.label == "⇧" && shift -> "⬆"
                 else -> key.label
             }
             text.textSize = (if (label.length > 1 && !key.word) 15 else 21) * d * (0.8f + prefs.getInt("fsize", 2) * 0.1f)
@@ -474,7 +556,20 @@ private class FluffyView(c: Context, store: String = "fluffy") : View(c) {
             if (wide > b.width() * room) text.textSize *= b.width() * room / wide
             // soft halo so letters stay readable on the fur
             text.setShadowLayer(4 * d, 0f, 0f, mix(key.color, theme.text, 0f))
-            text.color = theme.text
+            text.color = when {
+                themeIndex != 0 || key.word -> theme.text
+                key.label in "qweyuioasgkcm".map { it.toString() } -> c("#E8860C")
+                key.label in listOf("2", "4", "6", "9", "0") -> c("#0E8C9C")
+                else -> theme.text
+            }
+            val tile = tileFor(b)
+            if (tile >= 0) {
+                text.color = if (tile == 3 || tile == 15) Color.WHITE else c("#3A1830")
+                text.setShadowLayer(4 * d, 0f, 0f,
+                    if (tile == 3 || tile == 15) Color.BLACK else Color.WHITE)
+            }
+            if (tile >= 0) text.setShadowLayer(4 * d, 0f, 0f,
+                if (tile == 3 || tile == 15) Color.BLACK else Color.WHITE)
             canvas.drawText(
                 label, b.centerX(),
                 b.centerY() - (text.ascent() + text.descent()) / 2 -
@@ -482,9 +577,9 @@ private class FluffyView(c: Context, store: String = "fluffy") : View(c) {
             )
             val u = minOf(b.height(), 48 * d)
             if (!symbols && !key.word) when (key.label) {
-                "2", "j", "," -> decorate(canvas, 0, b.left + u * 0.2f, b.top + u * 0.08f, u * 0.17f)
-                "9", "r" -> decorate(canvas, 1, b.right - u * 0.18f, b.bottom - u * 0.14f, u * 0.17f)
-                "u", "d" -> decorate(canvas, 0, b.left + u * 0.18f, b.bottom - u * 0.12f, u * 0.14f)
+                "2", "j", "," -> decorate(canvas, 0, b.left + u * 0.2f, b.top + u * 0.1f, u * 0.23f)
+                "9", "r" -> decorate(canvas, 1, b.right - u * 0.18f, b.bottom - u * 0.17f, u * 0.23f)
+                "u", "d" -> decorate(canvas, 0, b.left + u * 0.18f, b.bottom - u * 0.15f, u * 0.2f)
                 "space" -> {
                     decorate(canvas, 0, b.left + u * 0.5f, b.centerY(), u * 0.36f)
                     decorate(canvas, 1, b.right - u * 0.5f, b.centerY(), u * 0.36f)
@@ -751,7 +846,7 @@ class SettingsActivity : Activity() {
         fun copy(from: SharedPreferences, to: SharedPreferences) {
             val edit = to.edit()
             listOf("theme" to 0, "pattern" to 0, "font" to 0, "size" to 1,
-                "bg" to 0, "shape" to 0, "gap" to 2, "fsize" to 2)
+                "fur" to 0, "bg" to 0, "shape" to 0, "gap" to 2, "fsize" to 2)
                 .forEach { edit.putInt(it.first, from.getInt(it.first, it.second)) }
             listOf("numbers", "vibrate", "suggest")
                 .forEach { edit.putBoolean(it, from.getBoolean(it, true)) }
@@ -826,6 +921,10 @@ class SettingsActivity : Activity() {
                 }
             }
         }
+        choices("Fur style", "fur", listOf("Theme colours", "Pink", "Purple", "White",
+            "Chocolate", "Blue", "Mint", "Cream", "Coral", "Pink to purple", "Pink to white",
+            "Purple to blue", "Caramel", "Pink to peach", "Rainbow", "Pink checks",
+            "Brown patches", "Mix of all"))
         choices("Backgrounds", "bg", listOf("Theme colour", "Sunset", "Lavender",
             "Ocean", "Flower garden", "Blossom", "Starry night"))
         choices("Button shapes", "shape",
