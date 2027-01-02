@@ -1,6 +1,7 @@
 package com.fluffy.keyboard
 
 import android.app.Activity
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
@@ -26,6 +27,34 @@ import kotlin.random.Random
 
 class FluffyKeyboardService : InputMethodService() {
     private var view: FluffyView? = null
+
+    private val clipboard by lazy { getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager }
+    private val copied = ClipboardManager.OnPrimaryClipChangedListener { saveClip() }
+
+    override fun onCreate() {
+        super.onCreate()
+        clipboard.addPrimaryClipChangedListener(copied)
+    }
+
+    override fun onDestroy() {
+        clipboard.removePrimaryClipChangedListener(copied)
+        super.onDestroy()
+    }
+
+    private fun saveClip() {
+        val clip = clipboard.primaryClip ?: return
+        // skip anything marked private, such as copied passwords
+        if (clip.description.extras?.getBoolean("android.content.extra.IS_SENSITIVE") == true) return
+        if (clip.itemCount == 0) return
+        val text = clip.getItemAt(0).text?.toString()?.take(2000) ?: return
+        if (text.isBlank()) return
+        val store = getSharedPreferences("clips", Context.MODE_PRIVATE)
+        val all = (listOf(text) + readClips(this)).distinct().take(5)
+        val edit = store.edit().clear().putLong("time", System.currentTimeMillis())
+        all.forEachIndexed { i, t -> edit.putString("c$i", t) }
+        edit.apply()
+        view?.refresh()
+    }
     override fun onCreateInputView(): View = FluffyView(this).also { view = it }
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         view?.reload()
@@ -83,7 +112,16 @@ private val themes = listOf(
     Theme(c("#222222"), intArrayOf(c("#444444"), c("#555555"), c("#6A4A5A")), c("#FFFFFF"))
 )
 
-private class Key(val label: String, val weight: Float = 1f, val word: Boolean = false) {
+private fun readClips(context: Context): List<String> {
+    val store = context.getSharedPreferences("clips", Context.MODE_PRIVATE)
+    return (0..4).mapNotNull { store.getString("c$it", null) }
+}
+
+private fun short(t: String, n: Int) =
+    t.replace('\n', ' ').let { if (it.length > n) it.take(n) + "…" else it }
+
+private class Key(val label: String, val weight: Float = 1f, val word: Boolean = false,
+                  val paste: String? = null) {
     val box = RectF()
     var color = 0
 }
@@ -99,6 +137,7 @@ private class FluffyView(c: Context, store: String = "fluffy") : View(c) {
     private var symbols = false
     private var emoji = -1
     private var panel = 0
+    private var clipPage = false
     private var hint = "😊"
     private var words = listOf("I", "the", "you")
     private var rows = listOf<List<Key>>()
@@ -180,10 +219,21 @@ private class FluffyView(c: Context, store: String = "fluffy") : View(c) {
         prefs.edit().putInt("w_$word", prefs.getInt("w_$word", 0) + 1).apply()
     }
 
+    // text copied in the last minute and not yet pasted
+    private fun recent(): String? {
+        if (preview || secret()) return null
+        val time = context.getSharedPreferences("clips", Context.MODE_PRIVATE).getLong("time", 0)
+        return if (System.currentTimeMillis() - time < 60_000) readClips(context).firstOrNull() else null
+    }
+
     private fun strip(): List<Key> = when {
-        panel == 1 -> listOf("◀", "Theme", "Pattern", "Font", "Paste▾", "Size", "⚙").map { Key(it) }
+        panel == 1 -> listOf("◀", "Theme", "Pattern", "Font", "Paste▾", "Clips", "Size", "⚙").map { Key(it) }
         panel == 2 -> listOf("◀", "Copy", "Cut", "Paste", "All").map { Key(it) }
         panel == 3 -> listOf("◀", "Lower", "Taller", "Middle", "Left", "Right", "Full").map { Key(it) }
+        recent() != null -> recent()!!.let {
+            listOf(Key("☰"), Key("📋 " + short(it, 18), 5f, true, it)) +
+                words.take(2).map { w -> Key(w, 2.5f, true) }
+        }
         prefs.getBoolean("suggest", true) ->
             listOf(Key("☰")) + words.map { Key(it, 3f, true) } + Key(hint, 1.5f)
         else -> listOf(Key("☰"), Key("😊"))
@@ -219,6 +269,12 @@ private class FluffyView(c: Context, store: String = "fluffy") : View(c) {
         if (emoji >= 0) all = emojiPages[emoji].map { row -> row.map { Key(it) } } +
             listOf(listOf(Key("ABC", 2f), Key("more", 2f), Key("space", 4f), Key("⌫", 2f)))
         else all = listOf(strip()) + all
+        if (clipPage) {
+            val clips = readClips(context)
+            val items = if (clips.isEmpty()) listOf(listOf(Key("Nothing copied yet", 10f)))
+                else clips.map { listOf(Key(short(it, 32), 10f, true, it)) }
+            all = items + listOf(listOf(Key("ABC", 3f), Key("Clear", 4f), Key("⌫", 3f)))
+        }
         rows = all
         rows.forEachIndexed { r, row ->
             row.forEachIndexed { i, key ->
@@ -353,7 +409,12 @@ private class FluffyView(c: Context, store: String = "fluffy") : View(c) {
                 val key = rows.flatten().firstOrNull { it.box.contains(x, y) }
                 if (key != null) {
                     if (prefs.getBoolean("vibrate", true)) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                    if (key.word) {
+                    if (key.paste != null) {
+                        service.currentInputConnection?.commitText(key.paste, 1)
+                        context.getSharedPreferences("clips", Context.MODE_PRIVATE)
+                            .edit().putLong("time", 0).apply()
+                        build()
+                    } else if (key.word) {
                         val input = service.currentInputConnection
                         input?.deleteSurroundingText(current().length, 0)
                         input?.commitText(key.label + " ", 1)
@@ -373,7 +434,8 @@ private class FluffyView(c: Context, store: String = "fluffy") : View(c) {
             "⇧" -> { shift = !shift; invalidate() }
             "?123" -> { symbols = true; shift = false; build(); requestLayout() }
             "ABC" -> {
-                if (emoji >= 0) emoji = -1 else symbols = false
+                if (clipPage) clipPage = false
+                else if (emoji >= 0) emoji = -1 else symbols = false
                 build()
                 requestLayout()
             }
@@ -382,6 +444,13 @@ private class FluffyView(c: Context, store: String = "fluffy") : View(c) {
             "☰" -> { panel = 1; build() }
             "◀" -> { panel = if (panel > 1) 1 else 0; build() }
             "Paste▾" -> { panel = 2; build() }
+            "Clips" -> { clipPage = true; panel = 0; emoji = -1; build(); requestLayout() }
+            "Clear" -> {
+                context.getSharedPreferences("clips", Context.MODE_PRIVATE).edit().clear().apply()
+                build()
+                requestLayout()
+            }
+            "Nothing copied yet" -> {}
             "Pattern" -> {
                 prefs.edit().putInt("pattern", (prefs.getInt("pattern", 0) + 1) % patternNames.size).apply()
                 build()
