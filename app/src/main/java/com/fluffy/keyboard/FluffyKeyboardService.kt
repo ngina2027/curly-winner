@@ -466,12 +466,19 @@ private class FluffyView(c: Context, store: String = "fluffy") : View(c) {
                 else -> key.label
             }
             text.textSize = (if (label.length > 1 && !key.word) 15 else 21) * d * (0.8f + prefs.getInt("fsize", 2) * 0.1f)
+            // shrink letters so they stay inside the fur, whatever the shape
+            val shape = prefs.getInt("shape", 0)
+            val room = when (shape) { 2, 4 -> 0.62f; 5 -> 0.5f; else -> 0.7f }
+            text.textSize = minOf(text.textSize, b.height() * if (shape == 5) 0.38f else 0.52f)
+            val wide = text.measureText(label)
+            if (wide > b.width() * room) text.textSize *= b.width() * room / wide
             // soft halo so letters stay readable on the fur
             text.setShadowLayer(4 * d, 0f, 0f, mix(key.color, theme.text, 0f))
             text.color = theme.text
             canvas.drawText(
                 label, b.centerX(),
-                b.centerY() - (text.ascent() + text.descent()) / 2, text
+                b.centerY() - (text.ascent() + text.descent()) / 2 -
+                    (if (shape == 5) b.height() * 0.06f else 0f), text
             )
             val u = minOf(b.height(), 48 * d)
             if (!symbols && !key.word) when (key.label) {
@@ -617,7 +624,13 @@ private fun keyShape(b: RectF, shape: Int, d: Float) = Path().apply {
     val w = b.width()
     val h = b.height()
     when (shape) {
-        1 -> addRoundRect(b, w / 2, w / 2, Path.Direction.CW)
+        1 -> {
+            // slim upright pill
+            val slim = RectF(b)
+            if (h > w && w < 80 * d) slim.inset(w * 0.04f, 0f)
+            val round = minOf(slim.width(), slim.height()) * 0.46f
+            addRoundRect(slim, round, round, Path.Direction.CW)
+        }
         2 -> addOval(b, Path.Direction.CW)
         3 -> addRoundRect(b, 3 * d, 3 * d, Path.Direction.CW)
         4 -> {
@@ -636,7 +649,11 @@ private fun keyShape(b: RectF, shape: Int, d: Float) = Path().apply {
             cubicTo(b.right, b.top - h * 0.15f, b.right + w * 0.25f, y, x, b.bottom)
             close()
         }
-        else -> addRoundRect(b, 15 * d, 15 * d, Path.Direction.CW)
+        else -> {
+            // chunky upright rounded square
+            val round = minOf(w, h) * 0.32f
+            addRoundRect(b, round, round, Path.Direction.CW)
+        }
     }
 }
 
@@ -646,16 +663,21 @@ private fun furBitmap(d: Float, w: Int, h: Int, color: Int, shape: Int = 0): Bit
         (w + pad * 2).toInt(), (h + pad * 2).toInt(), Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap)
     val random = Random(color + w * 31 + h)
-    val body = RectF(pad + 2 * d, pad + 2 * d, pad + w - 2 * d, pad + h - 2 * d)
+    val body = RectF(pad + d, pad + d, pad + w - d, pad + h - d)
     val outline = keyShape(body, shape, d)
-    val region = Region().apply {
-        setPath(outline, Region(0, 0, bitmap.width, bitmap.height))
-    }
+    val white = Color.WHITE
 
-    // soft shadow and fuzzy base
+    // soft shadow, then a puffy pillow base
     val base = Paint(Paint.ANTI_ALIAS_FLAG)
-    base.maskFilter = BlurMaskFilter(1.5f * d, BlurMaskFilter.Blur.NORMAL)
+    base.maskFilter = BlurMaskFilter(4 * d, BlurMaskFilter.Blur.NORMAL)
+    base.color = 0x60000000
+    canvas.drawPath(Path(outline).apply { offset(0f, 2.5f * d) }, base)
+    base.maskFilter = BlurMaskFilter(2 * d, BlurMaskFilter.Blur.NORMAL)
     base.color = color
+    base.shader = RadialGradient(body.centerX(), body.top + body.height() * 0.35f,
+        maxOf(body.width(), body.height()) * 0.7f,
+        intArrayOf(mix(color, white, 0.65f), color, mix(color, Color.BLACK, 0.12f)),
+        null, Shader.TileMode.CLAMP)
     canvas.drawPath(outline, base)
 
     val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -664,57 +686,55 @@ private fun furBitmap(d: Float, w: Int, h: Int, color: Int, shape: Int = 0): Bit
     }
     val path = Path()
 
-    canvas.save()
-    canvas.clipPath(keyShape(RectF(body).apply { inset(-1.5f * d, -1.5f * d) }, shape, d))
-
-    fun strand(x: Float, y: Float, angle: Float, length: Float, tint: Int, alpha: Int) {
-        val bend = (random.nextFloat() - 0.5f) * 2.6f
-        paint.color = tint
-        paint.alpha = alpha
-        paint.strokeWidth = (0.25f + random.nextFloat() * 0.45f) * d
-        path.reset()
-        path.moveTo(x, y)
-        path.quadTo(
-            x + cos(angle + bend) * length * 0.6f, y + sin(angle + bend) * length * 0.6f,
-            x + cos(angle) * length, y + sin(angle) * length)
-        canvas.drawPath(path, paint)
-    }
-
-    // hair flows in gentle swirls
-    fun flow(x: Float, y: Float) =
-        1.3f + sin(x / (9 * d) + color % 7) * 1.1f + cos(y / (11 * d)) * 0.9f
-
-    val area = w * h / (d * d)
-    for (layer in 0..2) {
-        repeat((area * floatArrayOf(0.75f, 0.95f, 0.6f)[layer]).toInt()) {
-            val x = body.left + d + random.nextFloat() * (body.width() - 2 * d)
-            val y = body.top + d + random.nextFloat() * (body.height() - 2 * d)
-            val light = (1f - (y - body.top) / body.height()) * 0.35f
-            if (!region.contains(x.toInt(), y.toInt())) return@repeat
-            val tint = when (layer) {
-                0 -> mix(color, Color.BLACK, random.nextFloat() * 0.16f)
-                1 -> mix(color, Color.WHITE, light + random.nextFloat() * 0.35f)
-                else -> mix(color, Color.WHITE, 0.6f + random.nextFloat() * 0.4f)
-            }
-            strand(x, y, flow(x, y) + (random.nextFloat() - 0.5f) * 0.7f,
-                (2.5f + random.nextFloat() * 4) * d, tint, if (layer == 2) 150 else 190)
+    // a tuft is a few fine curly hairs growing from one spot
+    fun tuft(x: Float, y: Float, angle: Float, length: Float, tint: Int) {
+        repeat(6) {
+            val a = angle + (random.nextFloat() - 0.5f) * 0.9f
+            val curl = a + 0.9f + random.nextFloat() * 0.5f
+            val l = length * (0.7f + random.nextFloat() * 0.5f)
+            val sx = x + (random.nextFloat() - 0.5f) * 2 * d
+            val sy = y + (random.nextFloat() - 0.5f) * 2 * d
+            paint.color = tint
+            paint.alpha = 120 + random.nextInt(100)
+            paint.strokeWidth = (0.25f + random.nextFloat() * 0.35f) * d
+            path.reset()
+            path.moveTo(sx, sy)
+            path.cubicTo(
+                sx + cos(a) * l * 0.4f, sy + sin(a) * l * 0.4f,
+                sx + cos(a) * l * 0.8f, sy + sin(a) * l * 0.8f,
+                sx + cos(a) * l * 0.7f + cos(curl) * l * 0.4f,
+                sy + sin(a) * l * 0.7f + sin(curl) * l * 0.4f)
+            canvas.drawPath(path, paint)
         }
     }
 
-    // long soft wisps all around the edge of any shape
+    // fur over the whole face, lighter towards the top
+    canvas.save()
+    canvas.clipPath(keyShape(RectF(body).apply { inset(-2 * d, -2 * d) }, shape, d))
+    repeat((w * h / (d * d) / 6).toInt()) {
+        val x = body.left + random.nextFloat() * body.width()
+        val y = body.top + random.nextFloat() * body.height()
+        val light = 1f - (y - body.top) / body.height()
+        val tint = when (it % 5) {
+            0 -> mix(color, Color.BLACK, 0.12f)
+            1 -> color
+            else -> mix(color, white, 0.35f + light * 0.5f)
+        }
+        val angle = 0.9f + sin(x / (8 * d)) * 1.2f + cos(y / (10 * d))
+        tuft(x, y, angle, (3 + random.nextFloat() * 3) * d, tint)
+    }
+    canvas.restore()
+
+    // short fuzzy edge, so the outline looks soft and not cut out
     val edge = PathMeasure(outline, true)
     val point = FloatArray(2)
-    val count = (edge.length * 1.5f / d).toInt()
+    val count = (edge.length / (2.2f * d)).toInt()
     repeat(count) {
         edge.getPosTan(edge.length * it / count, point, null)
         val out = atan2(point[1] - body.centerY(), point[0] - body.centerX())
-        val x = point[0] - cos(out) * 2 * d
-        val y = point[1] - sin(out) * 2 * d
-        strand(x, y, out + (random.nextFloat() - 0.5f) * 2f,
-            (1.5f + random.nextFloat() * 2.5f) * d,
-            mix(color, Color.WHITE, random.nextFloat() * 0.65f), 165)
+        tuft(point[0] - cos(out) * d, point[1] - sin(out) * d, out - 0.3f,
+            2.8f * d, mix(color, white, random.nextFloat() * 0.7f))
     }
-    canvas.restore()
     return bitmap
 }
 
