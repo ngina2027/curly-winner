@@ -229,7 +229,7 @@ private class FluffyView(c: Context, store: String = "fluffy") : View(c) {
     private fun strip(): List<Key> = when {
         panel == 1 -> listOf("◀", "Theme", "Pattern", "Font", "Paste▾", "Clips", "Size", "⚙").map { Key(it) }
         panel == 2 -> listOf("◀", "Copy", "Cut", "Paste", "All").map { Key(it) }
-        panel == 3 -> listOf("◀", "Lower", "Taller", "Middle", "Left", "Right", "Full").map { Key(it) }
+        panel == 3 -> listOf("◀", "Lower", "Taller", "Middle", "Left", "Right", "Full", "Half", "Thirds").map { Key(it) }
         recent() != null -> recent()!!.let {
             listOf(Key("☰"), Key("📋 " + short(it, 18), 5f, true, it)) +
                 words.take(2).map { w -> Key(w, 2.5f, true) }
@@ -309,7 +309,13 @@ private class FluffyView(c: Context, store: String = "fluffy") : View(c) {
 
     private fun place() {
         val mode = prefs.getInt("mode", 0)
-        val span = if (mode == 0) width.toFloat() else width * 0.82f
+        val parts = when (mode) { 4 -> 2; 5 -> 3; else -> 1 }
+        val space = width * (if (parts == 2) 0.16f else 0.08f)
+        val span = when {
+            parts > 1 -> width - space * (parts - 1)
+            mode == 0 -> width.toFloat()
+            else -> width * 0.82f
+        }
         val left = when (mode) { 1 -> (width - span) / 2; 3 -> width - span; else -> 0f }
         val gap = (5.5f - prefs.getInt("gap", 2)) * d
         val rowHeight = (height - bottomInset - 8 * d) / rows.size
@@ -323,6 +329,16 @@ private class FluffyView(c: Context, store: String = "fluffy") : View(c) {
                     x + gap, y + gap + 1.5f * d,
                     x + unit * key.weight - gap, y + rowHeight - gap - 1.5f * d
                 )
+                // move each key into its section; the space bar stretches across
+                val strip = r == 0 && emoji < 0
+                if (parts > 1 && !clipPage && !strip) {
+                    fun shift(at: Float) =
+                        (at / (span / parts)).toInt().coerceIn(0, parts - 1) * space
+                    if (key.label == "space") {
+                        key.box.left += shift(key.box.left)
+                        key.box.right += shift(key.box.right)
+                    } else key.box.offset(shift(key.box.centerX()), 0f)
+                }
                 x += unit * key.weight
             }
         }
@@ -461,6 +477,8 @@ private class FluffyView(c: Context, store: String = "fluffy") : View(c) {
             "Middle" -> resize("mode", 1)
             "Left" -> resize("mode", 2)
             "Right" -> resize("mode", 3)
+            "Half" -> resize("mode", 4)
+            "Thirds" -> resize("mode", 5)
             "Theme" -> {
                 themeIndex = (themeIndex + 1) % themes.size
                 prefs.edit().putInt("theme", themeIndex).apply()
