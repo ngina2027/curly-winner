@@ -398,6 +398,7 @@ private class FluffyView(c: Context, store: String = "fluffy") : View(c) {
         return when {
             style == 0 || sheet == null -> -1
             style <= 16 -> style - 1
+            style >= 18 -> style - 2
             else -> ((b.centerX() / b.width()).toInt() + (b.top / b.height()).toInt() * 5) % 16
         }
     }
@@ -418,10 +419,49 @@ private class FluffyView(c: Context, store: String = "fluffy") : View(c) {
         return out
     }
 
+    private val extraFurs = listOf(
+        listOf("#FF5A6E", "#D6203F"), listOf("#7FE0DA", "#1D9E9B"),
+        listOf("#FFE89A", "#E0A526"), listOf("#E8D5FF", "#B99AF0"),
+        listOf("#3A3F8F", "#7A3E9D", "#1B1F4B"), listOf("#8E1F45", "#3A0A1C"),
+        listOf("#FFD36E", "#FF7E8A", "#A866C9"), listOf("#9BF0C8", "#6CC6F2", "#B79CF5"),
+        listOf("#FF8FB8", "#FFFFFF"), listOf("#FFFFFF", "#FF7FB0"),
+        listOf("#FFC1DE", "#BDE3FF"), listOf("#1FB5A8", "#2563C9", "#7B3FB5")
+    )
+
+    // colours the white fur with a gradient, stripes or dots
+    private fun paintedKey(all: Bitmap, w: Int, h: Int, extra: Int): Bitmap {
+        val out = tileKey(all, w, h, 2)
+        val canvas = Canvas(out)
+        val colours = extraFurs[extra].map { c(it) }.toIntArray()
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        paint.xfermode = PorterDuffXfermode(PorterDuff.Mode.MULTIPLY)
+        paint.shader = when (extra) {
+            8 -> LinearGradient(0f, 0f, 7 * d, 7 * d,
+                intArrayOf(colours[0], colours[0], colours[1], colours[1]),
+                floatArrayOf(0f, 0.5f, 0.5f, 1f), Shader.TileMode.REPEAT)
+            9 -> {
+                val spot = (12 * d).toInt()
+                val dots = Bitmap.createBitmap(spot, spot, Bitmap.Config.ARGB_8888)
+                Canvas(dots).apply {
+                    drawColor(colours[0])
+                    drawCircle(spot / 2f, spot / 2f, spot * 0.3f,
+                        Paint(Paint.ANTI_ALIAS_FLAG).apply { color = colours[1] })
+                }
+                BitmapShader(dots, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
+            }
+            else -> LinearGradient(0f, 0f, out.width * 0.6f, out.height.toFloat(),
+                colours, null, Shader.TileMode.CLAMP)
+        }
+        canvas.drawRect(0f, 0f, out.width.toFloat(), out.height.toFloat(), paint)
+        return out
+    }
+
     private fun furKey(w: Int, h: Int, color: Int, tile: Int): Bitmap {
         val all = sheet
         if (tile >= 0 && all != null)
-            return cache.getOrPut("$w,$h,t$tile") { tileKey(all, w, h, tile) }
+            return cache.getOrPut("$w,$h,t$tile") {
+                if (tile < 16) tileKey(all, w, h, tile) else paintedKey(all, w, h, tile - 16)
+            }
         val shape = prefs.getInt("shape", 0)
         return cache.getOrPut("$w,$h,$color,$shape") {
             val picture = texture
@@ -490,6 +530,51 @@ private class FluffyView(c: Context, store: String = "fluffy") : View(c) {
         }
     }
 
+    private var photoPath = ""
+    private var photo: Bitmap? = null
+
+    private fun drawExtra(canvas: Canvas, bg: Int) {
+        if (bg == 12) {
+            val path = prefs.getString("photo", "") ?: ""
+            if (path != photoPath) {
+                photoPath = path
+                photo = BitmapFactory.decodeFile(path)
+            }
+            val picture = photo ?: return
+            // fill the keyboard without stretching the picture
+            val scale = maxOf(width.toFloat() / picture.width, height.toFloat() / picture.height)
+            val w = picture.width * scale
+            val h = picture.height * scale
+            canvas.drawBitmap(picture, null,
+                RectF((width - w) / 2, (height - h) / 2, (width + w) / 2, (height + h) / 2),
+                Paint(Paint.FILTER_BITMAP_FLAG))
+            return
+        }
+        val colours = when (bg) {
+            7 -> listOf("#FFECD2", "#FCB69F", "#E8A87C")
+            8 -> listOf("#E0FFF4", "#A8EDEA", "#FED6E3")
+            9 -> listOf("#41295A", "#8E2D6B", "#2F0743")
+            10 -> listOf("#FFD1DC", "#FF9BB8", "#E86A92")
+            else -> listOf("#C3B1FF", "#9AD0F5", "#B5F0D0")
+        }.map { c(it) }.toIntArray()
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        paint.shader = LinearGradient(0f, 0f, width.toFloat(), height.toFloat(),
+            colours, null, Shader.TileMode.CLAMP)
+        canvas.drawPaint(paint)
+        if (bg < 10) return
+        val gap = 34 * d
+        for (row in 0..(height / gap).toInt()) for (col in 0..(width / gap).toInt()) {
+            val x = col * gap + (row % 2) * gap / 2
+            val y = row * gap
+            if (bg == 10) emojiAt(canvas, "🤍", x, y, 7 * d, 150)
+            else {
+                petal.color = Color.WHITE
+                petal.alpha = 130
+                canvas.drawCircle(x, y, 6 * d, petal)
+            }
+        }
+    }
+
     private fun drawBackground(canvas: Canvas) {
         val bg = prefs.getInt("bg", 0)
         canvas.drawColor(theme.back)
@@ -498,6 +583,10 @@ private class FluffyView(c: Context, store: String = "fluffy") : View(c) {
                 emojiAt(canvas, if (themeIndex == 0) "🌸" else styles[themeIndex].second,
                     it.first * width, it.second * height, 10 * d, 110)
             }
+            return
+        }
+        if (bg >= 7) {
+            drawExtra(canvas, bg)
             return
         }
         val colours = when (bg) {
@@ -564,12 +653,12 @@ private class FluffyView(c: Context, store: String = "fluffy") : View(c) {
             }
             val tile = tileFor(b)
             if (tile >= 0) {
-                text.color = if (tile == 3 || tile == 15) Color.WHITE else c("#3A1830")
+                text.color = if (tile == 3 || tile == 15 || tile == 20 || tile == 21) Color.WHITE else c("#3A1830")
                 text.setShadowLayer(4 * d, 0f, 0f,
-                    if (tile == 3 || tile == 15) Color.BLACK else Color.WHITE)
+                    if (tile == 3 || tile == 15 || tile == 20 || tile == 21) Color.BLACK else Color.WHITE)
             }
             if (tile >= 0) text.setShadowLayer(4 * d, 0f, 0f,
-                if (tile == 3 || tile == 15) Color.BLACK else Color.WHITE)
+                if (tile == 3 || tile == 15 || tile == 20 || tile == 21) Color.BLACK else Color.WHITE)
             canvas.drawText(
                 label, b.centerX(),
                 b.centerY() - (text.ascent() + text.descent()) / 2 -
@@ -837,6 +926,31 @@ class SettingsActivity : Activity() {
     // kept here so the preview keeps listening for changes
     private var watcher: SharedPreferences.OnSharedPreferenceChangeListener? = null
 
+    // keeps a smaller private copy of the chosen picture
+    override fun onActivityResult(request: Int, result: Int, data: Intent?) {
+        super.onActivityResult(request, result, data)
+        val uri = data?.data ?: return
+        if (request != 7 || result != RESULT_OK) return
+        try {
+            val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, size) }
+            val options = BitmapFactory.Options()
+            options.inSampleSize = maxOf(1, maxOf(size.outWidth, size.outHeight) / 1200)
+            val picture = contentResolver.openInputStream(uri)?.use {
+                BitmapFactory.decodeStream(it, null, options)
+            } ?: return
+            val inUse = getSharedPreferences("fluffy", Context.MODE_PRIVATE).getString("photo", "")
+            filesDir.listFiles()?.filter { it.name.startsWith("bg_") && it.path != inUse }
+                ?.forEach { it.delete() }
+            val file = java.io.File(filesDir, "bg_${System.currentTimeMillis()}.jpg")
+            file.outputStream().use { picture.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+            getSharedPreferences("draft", Context.MODE_PRIVATE).edit()
+                .putString("photo", file.path).putInt("bg", 12).apply()
+        } catch (e: Exception) {
+            Toast.makeText(this, "Could not open that picture", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         val d = resources.displayMetrics.density
@@ -850,6 +964,7 @@ class SettingsActivity : Activity() {
                 .forEach { edit.putInt(it.first, from.getInt(it.first, it.second)) }
             listOf("numbers", "vibrate", "suggest")
                 .forEach { edit.putBoolean(it, from.getBoolean(it, true)) }
+            edit.putString("photo", from.getString("photo", ""))
             edit.apply()
         }
         copy(saved, prefs)
@@ -924,9 +1039,15 @@ class SettingsActivity : Activity() {
         choices("Fur style", "fur", listOf("Theme colours", "Pink", "Purple", "White",
             "Chocolate", "Blue", "Mint", "Cream", "Coral", "Pink to purple", "Pink to white",
             "Purple to blue", "Caramel", "Pink to peach", "Rainbow", "Pink checks",
-            "Brown patches", "Mix of all"))
+            "Brown patches", "Mix of all", "Cherry red", "Teal", "Gold", "Lilac", "Galaxy",
+            "Black cherry", "Sunset glow", "Mermaid", "Candy stripes", "Polka dots",
+            "Cotton candy", "Peacock"))
         choices("Backgrounds", "bg", listOf("Theme colour", "Sunset", "Lavender",
-            "Ocean", "Flower garden", "Blossom", "Starry night"))
+            "Ocean", "Flower garden", "Blossom", "Starry night", "Peach gold", "Mint dream", "Berry night",
+            "Sweet hearts", "Pastel dots"))
+        fur("🖼 Upload my picture", c("#FBE3EC"), ink) {
+            startActivityForResult(Intent(Intent.ACTION_GET_CONTENT).setType("image/*"), 7)
+        }
         choices("Button shapes", "shape",
             listOf("Rounded", "Pill", "Oval", "Square", "Flower", "Heart"))
         fun slider(heading: String, name: String, top: Int, start: Int) {
