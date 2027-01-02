@@ -149,7 +149,6 @@ private class FluffyView(c: Context, store: String = "fluffy") : View(c) {
     private val handler = Handler(Looper.getMainLooper())
     private var deletePointer = -1
     private var bottomInset = 0
-    private val decorations = mapOf("r" to "🌸", "u" to "🌼", "d" to "🌼", "j" to "🌻")
 
     private val repeatDelete = object : Runnable {
         override fun run() {
@@ -227,7 +226,7 @@ private class FluffyView(c: Context, store: String = "fluffy") : View(c) {
     }
 
     private fun strip(): List<Key> = when {
-        panel == 1 -> listOf("◀", "Theme", "Pattern", "Font", "Paste▾", "Clips", "Size", "⚙").map { Key(it) }
+        panel == 1 -> listOf("◀", "Theme", "Pattern", "Font", "Paste▾", "Clips", "Size", "🌐", "⚙").map { Key(it) }
         panel == 2 -> listOf("◀", "Copy", "Cut", "Paste", "All").map { Key(it) }
         panel == 3 -> listOf("◀", "Lower", "Taller", "Middle", "Left", "Right", "Full", "Half", "Thirds").map { Key(it) }
         recent() != null -> recent()!!.let {
@@ -262,7 +261,7 @@ private class FluffyView(c: Context, store: String = "fluffy") : View(c) {
             Key("⌫", 1.5f)
         val bottom = listOf(
             Key(if (symbols) "ABC" else "?123", 1.5f), Key(","), Key("😊"),
-            Key("🌐"), Key("space", 4f), Key("."), Key("↵", 1.5f)
+            Key("space", 4f), Key("."), Key("↵", 1.5f)
         )
         var all = middle + listOf(third, bottom)
         if (prefs.getBoolean("numbers", true) || symbols) all = listOf(top) + all
@@ -317,7 +316,7 @@ private class FluffyView(c: Context, store: String = "fluffy") : View(c) {
             else -> width * 0.82f
         }
         val left = when (mode) { 1 -> (width - span) / 2; 3 -> width - span; else -> 0f }
-        val gap = (5.5f - prefs.getInt("gap", 2)) * d
+        val gap = (6.5f - prefs.getInt("gap", 2)) * d
         val rowHeight = (height - bottomInset - 8 * d) / rows.size
         rows.forEachIndexed { r, row ->
             val total = row.sumOf { it.weight.toDouble() }.toFloat()
@@ -350,10 +349,76 @@ private class FluffyView(c: Context, store: String = "fluffy") : View(c) {
         return cache.getOrPut("$w,$h,$color,$shape") { furBitmap(d, w, h, color, shape) }
     }
 
+    private val petal = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    private fun ring(canvas: Canvas, x: Float, y: Float, size: Float, count: Int,
+                     colour: String, turn: Float) {
+        petal.color = c(colour)
+        for (i in 0 until count) {
+            canvas.save()
+            canvas.rotate(turn + i * 360f / count, x, y)
+            canvas.drawOval(x - size * 0.2f, y - size, x + size * 0.2f, y, petal)
+            canvas.restore()
+        }
+    }
+
+    private fun leaves(canvas: Canvas, x: Float, y: Float, size: Float) {
+        ring(canvas, x, y, size * 1.4f, 3, "#5E8F3C", 110f)
+    }
+
+    private fun sunflower(canvas: Canvas, x: Float, y: Float, size: Float) {
+        leaves(canvas, x, y, size)
+        ring(canvas, x, y, size * 1.15f, 14, "#F2A900", 0f)
+        ring(canvas, x, y, size * 0.95f, 14, "#FFD43B", 13f)
+        petal.color = c("#6B3F16")
+        canvas.drawCircle(x, y, size * 0.42f, petal)
+    }
+
+    private fun rose(canvas: Canvas, x: Float, y: Float, size: Float) {
+        leaves(canvas, x, y, size)
+        listOf("#D94F7C", "#F07FA3", "#F8AFC5").forEachIndexed { i, colour ->
+            petal.color = c(colour)
+            val reach = size * (0.7f - i * 0.2f)
+            for (p in 0..5) canvas.drawCircle(
+                x + cos(p * 1.047f + i) * reach, y + sin(p * 1.047f + i) * reach,
+                size * (0.48f - i * 0.08f), petal)
+        }
+        petal.color = c("#FFD54F")
+        canvas.drawCircle(x, y, size * 0.22f, petal)
+    }
+
+    // one pair of decorations for each theme, in the same order as the themes
+    private val styles = listOf(
+        "" to "", "🦋" to "💜", "🍰" to "🍓", "🍀" to "🐝",
+        "🌙" to "⭐", "❤️" to "🌹", "☁️" to "🌈", "🐾" to "✨")
+
+    private fun emojiAt(canvas: Canvas, mark: String, x: Float, y: Float, size: Float, alpha: Int) {
+        petal.color = Color.BLACK
+        petal.alpha = alpha
+        petal.textAlign = Paint.Align.CENTER
+        petal.textSize = size * 2.1f
+        canvas.drawText(mark, x, y + size * 0.75f, petal)
+    }
+
+    private fun decorate(canvas: Canvas, which: Int, x: Float, y: Float, size: Float) {
+        if (themeIndex == 0) {
+            if (which == 0) sunflower(canvas, x, y, size) else rose(canvas, x, y, size)
+        } else {
+            val pair = styles[themeIndex]
+            emojiAt(canvas, if (which == 0) pair.first else pair.second, x, y, size, 255)
+        }
+    }
+
     private fun drawBackground(canvas: Canvas) {
         val bg = prefs.getInt("bg", 0)
         canvas.drawColor(theme.back)
-        if (bg == 0) return
+        if (bg == 0) {
+            listOf(0.12f to 0.3f, 0.62f to 0.52f, 0.35f to 0.9f, 0.9f to 0.75f).forEach {
+                emojiAt(canvas, if (themeIndex == 0) "🌸" else styles[themeIndex].second,
+                    it.first * width, it.second * height, 10 * d, 110)
+            }
+            return
+        }
         val colours = when (bg) {
             1 -> intArrayOf(c("#FF9A8B"), c("#FF6A88"), c("#B06AB3"))
             2 -> intArrayOf(c("#A18CD1"), c("#FBC2EB"), c("#A6C1EE"))
@@ -396,7 +461,7 @@ private class FluffyView(c: Context, store: String = "fluffy") : View(c) {
                 b.left - 9 * d, b.top - 9 * d, null
             )
             val label = when {
-                key.label == "space" -> "🌻  English  🌸"
+                key.label == "space" -> "English"
                 shift && key.label.length == 1 -> key.label.uppercase()
                 else -> key.label
             }
@@ -408,9 +473,15 @@ private class FluffyView(c: Context, store: String = "fluffy") : View(c) {
                 label, b.centerX(),
                 b.centerY() - (text.ascent() + text.descent()) / 2, text
             )
-            if (!symbols) decorations[key.label]?.let {
-                text.textSize = 12 * d
-                canvas.drawText(it, b.right - 7 * d, b.bottom - 2 * d, text)
+            val u = minOf(b.height(), 48 * d)
+            if (!symbols && !key.word) when (key.label) {
+                "2", "j", "," -> decorate(canvas, 0, b.left + u * 0.2f, b.top + u * 0.08f, u * 0.17f)
+                "9", "r" -> decorate(canvas, 1, b.right - u * 0.18f, b.bottom - u * 0.14f, u * 0.17f)
+                "u", "d" -> decorate(canvas, 0, b.left + u * 0.18f, b.bottom - u * 0.12f, u * 0.14f)
+                "space" -> {
+                    decorate(canvas, 0, b.left + u * 0.5f, b.centerY(), u * 0.36f)
+                    decorate(canvas, 1, b.right - u * 0.5f, b.centerY(), u * 0.36f)
+                }
             }
         }
     }
@@ -583,11 +654,7 @@ private fun furBitmap(d: Float, w: Int, h: Int, color: Int, shape: Int = 0): Bit
 
     // soft shadow and fuzzy base
     val base = Paint(Paint.ANTI_ALIAS_FLAG)
-    base.maskFilter = BlurMaskFilter(6 * d, BlurMaskFilter.Blur.NORMAL)
-    base.color = mix(color, Color.WHITE, 0.4f)
-    base.alpha = 150
-    canvas.drawPath(outline, base)
-    base.maskFilter = BlurMaskFilter(3 * d, BlurMaskFilter.Blur.NORMAL)
+    base.maskFilter = BlurMaskFilter(1.5f * d, BlurMaskFilter.Blur.NORMAL)
     base.color = color
     canvas.drawPath(outline, base)
 
@@ -597,8 +664,11 @@ private fun furBitmap(d: Float, w: Int, h: Int, color: Int, shape: Int = 0): Bit
     }
     val path = Path()
 
+    canvas.save()
+    canvas.clipPath(keyShape(RectF(body).apply { inset(-1.5f * d, -1.5f * d) }, shape, d))
+
     fun strand(x: Float, y: Float, angle: Float, length: Float, tint: Int, alpha: Int) {
-        val bend = (random.nextFloat() - 0.5f) * 1.6f
+        val bend = (random.nextFloat() - 0.5f) * 2.6f
         paint.color = tint
         paint.alpha = alpha
         paint.strokeWidth = (0.25f + random.nextFloat() * 0.45f) * d
@@ -627,7 +697,7 @@ private fun furBitmap(d: Float, w: Int, h: Int, color: Int, shape: Int = 0): Bit
                 else -> mix(color, Color.WHITE, 0.6f + random.nextFloat() * 0.4f)
             }
             strand(x, y, flow(x, y) + (random.nextFloat() - 0.5f) * 0.7f,
-                (4 + random.nextFloat() * 5) * d, tint, if (layer == 2) 150 else 190)
+                (2.5f + random.nextFloat() * 4) * d, tint, if (layer == 2) 150 else 190)
         }
     }
 
@@ -641,9 +711,10 @@ private fun furBitmap(d: Float, w: Int, h: Int, color: Int, shape: Int = 0): Bit
         val x = point[0] - cos(out) * 2 * d
         val y = point[1] - sin(out) * 2 * d
         strand(x, y, out + (random.nextFloat() - 0.5f) * 2f,
-            (4 + random.nextFloat() * 5) * d,
+            (1.5f + random.nextFloat() * 2.5f) * d,
             mix(color, Color.WHITE, random.nextFloat() * 0.65f), 165)
     }
+    canvas.restore()
     return bitmap
 }
 
