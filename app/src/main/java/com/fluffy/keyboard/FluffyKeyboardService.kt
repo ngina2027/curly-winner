@@ -61,7 +61,7 @@ class FluffyKeyboardService : InputMethodService() {
     }
     override fun onUpdateSelection(a: Int, b: Int, c: Int, e: Int, f: Int, g: Int) {
         super.onUpdateSelection(a, b, c, e, f, g)
-        view?.suggest()
+        view?.suggestSoon()
     }
 }
 
@@ -128,7 +128,18 @@ private val themes = listOf(
     Theme(c("#D9705A"), intArrayOf(c("#FFD0B0"), c("#FFF0E0"), c("#FFAE8A")), c("#4A1C0E")),
     Theme(c("#0B0A2A"), intArrayOf(c("#6A4FD0"), c("#3B6FD8"), c("#B25BD0")), c("#FFFFFF")),
     Theme(c("#FF5FA2"), intArrayOf(c("#8FE3FF"), c("#FFC2E2"), c("#FFF27A")), c("#5A1140")),
-    Theme(c("#7B6FB0"), intArrayOf(c("#FFD6E8"), c("#D6F0FF"), c("#E8FFD6")), c("#33284D"))
+    Theme(c("#7B6FB0"), intArrayOf(c("#FFD6E8"), c("#D6F0FF"), c("#E8FFD6")), c("#33284D")),
+    Theme(c("#C9AD93"), intArrayOf(c("#6B3F26"), c("#F7F1EA"), c("#D9BFA0")), c("#3A1F10")),
+    Theme(c("#7A1F4F"), intArrayOf(c("#F28DB2"), c("#FFF1EC"), c("#8E1F55")), c("#4A0E2C")),
+    Theme(c("#05070C"), intArrayOf(c("#D5DEE4"), c("#1C2735"), c("#9C5A32")), c("#101820")),
+    Theme(c("#0D0612"), intArrayOf(c("#121016"), c("#F1ECF0"), c("#8B45C4")), c("#1A0828")),
+    Theme(c("#E8743B"), intArrayOf(c("#F37BB5"), c("#FFD23F"), c("#8FD3C1")), c("#4A1236")),
+    Theme(c("#12225A"), intArrayOf(c("#FFE500"), c("#EC1E86"), c("#14509E")), c("#1B1030")),
+    Theme(c("#6A1038"), intArrayOf(c("#14B8D8"), c("#FF1F8E"), c("#FFC400")), c("#260A18")),
+    Theme(c("#8E1B0A"), intArrayOf(c("#2DBE91"), c("#F0461A"), c("#FFC2A6")), c("#2A0A04")),
+    Theme(c("#B8370A"), intArrayOf(c("#FF7A1A"), c("#FFA24A"), c("#F2561D")), c("#3A1204")),
+    Theme(c("#5B21A6"), intArrayOf(c("#22D3D8"), c("#C55AD8"), c("#7FE7E4")), c("#22063F")),
+    Theme(c("#4B5BD6"), intArrayOf(c("#9B8CF5"), c("#72C9F7"), c("#E79AE8")), c("#1D1450"))
 )
 
 private fun readClips(context: Context): List<String> {
@@ -213,6 +224,13 @@ private class FluffyView(c: Context, store: String = "fluffy") : View(c) {
 
     private fun current() = service.currentInputConnection
         ?.getTextBeforeCursor(30, 0)?.toString()?.takeLastWhile { it.isLetter() } ?: ""
+
+    private val later = Runnable { suggest() }
+
+    fun suggestSoon() {
+        handler.removeCallbacks(later)
+        handler.postDelayed(later, 180)
+    }
 
     fun suggest() {
         val start = if (secret()) "" else current()
@@ -456,7 +474,8 @@ private class FluffyView(c: Context, store: String = "fluffy") : View(c) {
         listOf("#3A3F8F", "#7A3E9D", "#1B1F4B"), listOf("#8E1F45", "#3A0A1C"),
         listOf("#FFD36E", "#FF7E8A", "#A866C9"), listOf("#9BF0C8", "#6CC6F2", "#B79CF5"),
         listOf("#FF8FB8", "#FFFFFF"), listOf("#FFFFFF", "#FF7FB0"),
-        listOf("#FFC1DE", "#BDE3FF"), listOf("#1FB5A8", "#2563C9", "#7B3FB5")
+        listOf("#FFC1DE", "#BDE3FF"), listOf("#1FB5A8", "#2563C9", "#7B3FB5"),
+        listOf("#7FD8FF", "#8A6CF5", "#F08BE8", "#6FA8FF", "#A98BFF")
     )
 
     // colours the white fur with a gradient, stripes or dots
@@ -558,7 +577,7 @@ private class FluffyView(c: Context, store: String = "fluffy") : View(c) {
     // one pair of decorations for each theme, in the same order as the themes
     private val styles = listOf(
         "🎀" to "💗", "🦋" to "💜", "🍰" to "🍓", "🍀" to "🐝",
-        "🌙" to "⭐", "❤️" to "🌹", "☁️" to "🌈", "🎀" to "🤍", "💎" to "🌸", "🍫" to "🍃", "🍑" to "🧸", "🪐" to "💫", "🍭" to "🧁", "🦄" to "🌈")
+        "🌙" to "⭐", "❤️" to "🌹", "☁️" to "🌈", "🎀" to "🤍", "💎" to "🌸", "🍫" to "🍃", "🍑" to "🧸", "🪐" to "💫", "🍭" to "🧁", "🦄" to "🌈", "🤎" to "🧸", "💗" to "🎀", "🤍" to "❄", "💜" to "✨", "🍬" to "🍭", "💛" to "💙", "🎈" to "🌈", "💚" to "🧡", "🧡" to "🍊", "💎" to "💜", "🦄" to "💫")
 
     private fun emojiAt(canvas: Canvas, mark: String, x: Float, y: Float, size: Float, alpha: Int) {
         petal.color = Color.BLACK
@@ -664,9 +683,19 @@ private class FluffyView(c: Context, store: String = "fluffy") : View(c) {
         }
     }
 
+    private var backdrop: Bitmap? = null
+    private var backdropTag = ""
+
     override fun onDraw(canvas: Canvas) {
         if (width == 0) return
-        drawBackground(canvas)
+        val tag = "${prefs.getInt("bg", 0)},$themeIndex,$width,$height,${prefs.getString("photo", "")}"
+        if (backdrop == null || tag != backdropTag) {
+            val fresh = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            drawBackground(Canvas(fresh))
+            backdrop = fresh
+            backdropTag = tag
+        }
+        canvas.drawBitmap(backdrop!!, 0f, 0f, null)
         for (row in rows) for (key in row) {
             val b = key.box
             canvas.drawBitmap(
@@ -695,6 +724,12 @@ private class FluffyView(c: Context, store: String = "fluffy") : View(c) {
                 else -> theme.text
             }
             val tile = tileFor(b)
+            if (themeIndex >= 14 && tile < 0) {
+                val bright = (Color.red(key.color) * 3 + Color.green(key.color) * 6 +
+                    Color.blue(key.color)) / 10
+                text.color = if (bright < 130) Color.WHITE else theme.text
+                text.setShadowLayer(3 * d, 0f, 0f, if (bright < 130) Color.BLACK else Color.WHITE)
+            }
             if (tile >= 0) {
                 text.color = if (tile == 3 || tile == 15 || tile == 20 || tile == 21) Color.WHITE else c("#3A1830")
                 text.setShadowLayer(4 * d, 0f, 0f,
@@ -741,9 +776,9 @@ private class FluffyView(c: Context, store: String = "fluffy") : View(c) {
         val marks = if (chosen < 6) effects[chosen]
             else listOf(styles[themeIndex].first, styles[themeIndex].second)
         if (marks.isNotEmpty()) {
-            repeat(3) {
+            repeat(2) {
                 sparks.add(Spark(key.box.centerX(), key.box.top, marks.random(),
-                    (it - 1) * 18 * d, now))
+                    (it * 2 - 1) * 12 * d, now))
             }
             while (sparks.size > 30) sparks.removeAt(0)
         }
@@ -752,9 +787,9 @@ private class FluffyView(c: Context, store: String = "fluffy") : View(c) {
 
     private fun drawEffects(canvas: Canvas) {
         val now = System.currentTimeMillis()
-        sparks.removeAll { now - it.born > 600 }
+        sparks.removeAll { now - it.born > 380 }
         for (spark in sparks) {
-            val t = (now - spark.born) / 600f
+            val t = (now - spark.born) / 380f
             emojiAt(canvas, spark.mark, spark.x + spark.drift * t, spark.y - 55 * d * t,
                 (6 + 4 * t) * d, (255 * (1 - t)).toInt())
         }
@@ -1109,9 +1144,11 @@ class SettingsActivity : Activity() {
                 .showInputMethodPicker()
         }
         title("Themes")
-        val names = listOf("Pink", "Purple", "Cream", "Green", "Navy", "Red", "Sky", "Pure black", "Rose gold", "Mint choc", "Peach", "Galaxy", "Bubblegum", "Unicorn")
+        val names = listOf("Pink", "Purple", "Cream", "Green", "Navy", "Red", "Sky", "Pure black", "Rose gold", "Mint choc", "Peach", "Galaxy", "Bubblegum", "Unicorn", "Cocoa hearts", "Berry blush", "Midnight frost", "Purple checks", "Candy pom", "Pop hearts", "Rainbow pom", "Coral jade", "Tangerine", "Aqua violet", "Aurora")
         themes.forEachIndexed { i, theme ->
-            fur(names[i], theme.fur[0], theme.text) {
+            val shade = theme.fur[0]
+            val dark = Color.red(shade) * 3 + Color.green(shade) * 6 + Color.blue(shade) < 1300
+            fur(names[i], shade, if (dark) Color.WHITE else c("#2A1020")) {
                 prefs.edit().putInt("theme", i).apply()
                 Toast.makeText(this, names[i] + " theme in preview", Toast.LENGTH_SHORT).show()
             }
@@ -1155,7 +1192,7 @@ class SettingsActivity : Activity() {
             "Purple to blue", "Caramel", "Pink to peach", "Rainbow", "Pink checks",
             "Brown patches", "Mix of all", "Cherry red", "Teal", "Gold", "Lilac", "Galaxy",
             "Black cherry", "Sunset glow", "Mermaid", "Candy stripes", "Polka dots",
-            "Cotton candy", "Peacock"))
+            "Cotton candy", "Peacock", "Aurora fur"))
         choices("Tap effects", "effect",
             listOf("Off", "Flowers", "Kisses", "Hearts", "Sparkles", "Mix", "Match my theme"))
         toggle("Show the letter when pressed", "popup")
