@@ -19,6 +19,7 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.inputmethod.InputMethodManager
+import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.random.Random
@@ -58,14 +59,15 @@ private val emojiFor = ("love=❤ happy=😄 sad=😢 laugh=😂 haha=😂 lol=�
     "sorry=😔 cool=😎 sick=🤒 tired=😩 wow=😮 god=🙏 christmas=🎄 year=🎆")
     .split(" ").associate { it.substringBefore("=") to it.substringAfter("=") }
 
-private val fontNames = listOf("Elegant", "Handwriting", "Casual", "Classic", "Typewriter", "Bold")
+private val fontNames = listOf("Elegant", "Handwriting", "Casual", "Classic", "Typewriter", "Bold", "System")
 private val fonts = listOf(
     Typeface.create("serif", Typeface.ITALIC),
     Typeface.create("cursive", Typeface.BOLD),
     Typeface.create("casual", Typeface.NORMAL),
     Typeface.create("serif", Typeface.NORMAL),
     Typeface.create("serif-monospace", Typeface.NORMAL),
-    Typeface.DEFAULT_BOLD
+    Typeface.DEFAULT_BOLD,
+    Typeface.DEFAULT
 )
 
 private val patternNames = listOf("Mixed", "Row stripes", "Column stripes", "Checker", "Two-tone", "One colour")
@@ -253,6 +255,7 @@ private class FluffyView(c: Context, store: String = "fluffy") : View(c) {
         val mode = prefs.getInt("mode", 0)
         val span = if (mode == 0) width.toFloat() else width * 0.82f
         val left = when (mode) { 1 -> (width - span) / 2; 3 -> width - span; else -> 0f }
+        val gap = (5.5f - prefs.getInt("gap", 2)) * d
         val rowHeight = (height - bottomInset - 8 * d) / rows.size
         rows.forEachIndexed { r, row ->
             val total = row.sumOf { it.weight.toDouble() }.toFloat()
@@ -261,8 +264,8 @@ private class FluffyView(c: Context, store: String = "fluffy") : View(c) {
             val y = 4 * d + r * rowHeight
             for (key in row) {
                 key.box.set(
-                    x + 3.5f * d, y + 5 * d,
-                    x + unit * key.weight - 3.5f * d, y + rowHeight - 5 * d
+                    x + gap, y + gap + 1.5f * d,
+                    x + unit * key.weight - gap, y + rowHeight - gap - 1.5f * d
                 )
                 x += unit * key.weight
             }
@@ -270,12 +273,50 @@ private class FluffyView(c: Context, store: String = "fluffy") : View(c) {
     }
 
     // Draws one furry key once, then reuses the picture
-    private fun furKey(w: Int, h: Int, color: Int): Bitmap =
-        cache.getOrPut("$w,$h,$color") { furBitmap(d, w, h, color) }
+    private fun furKey(w: Int, h: Int, color: Int): Bitmap {
+        val shape = prefs.getInt("shape", 0)
+        return cache.getOrPut("$w,$h,$color,$shape") { furBitmap(d, w, h, color, shape) }
+    }
+
+    private fun drawBackground(canvas: Canvas) {
+        val bg = prefs.getInt("bg", 0)
+        canvas.drawColor(theme.back)
+        if (bg == 0) return
+        val colours = when (bg) {
+            1 -> intArrayOf(c("#FF9A8B"), c("#FF6A88"), c("#B06AB3"))
+            2 -> intArrayOf(c("#A18CD1"), c("#FBC2EB"), c("#A6C1EE"))
+            3 -> intArrayOf(c("#43CEA2"), c("#2F80ED"), c("#185A9D"))
+            4 -> intArrayOf(c("#D4FC79"), c("#96E6A1"), c("#5BB98C"))
+            5 -> intArrayOf(c("#FFDEE9"), c("#FFB6D0"), c("#D97BA6"))
+            else -> intArrayOf(c("#0F0C29"), c("#302B63"), c("#24243E"))
+        }
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        paint.shader = LinearGradient(0f, 0f, width.toFloat(), height.toFloat(),
+            colours, null, Shader.TileMode.CLAMP)
+        canvas.drawPaint(paint)
+        paint.shader = null
+        if (bg < 4) return
+        val random = Random(bg)
+        repeat(45) {
+            val x = random.nextFloat() * width
+            val y = random.nextFloat() * height
+            val size = (4 + random.nextFloat() * 7) * d
+            if (bg == 6) {
+                paint.color = Color.WHITE
+                canvas.drawCircle(x, y, size / 5, paint)
+            } else {
+                paint.color = if (it % 2 == 0) Color.WHITE else c("#FF8FB8")
+                for (p in 0..4) canvas.drawCircle(
+                    x + cos(p * 1.2566f) * size, y + sin(p * 1.2566f) * size, size * 0.7f, paint)
+                paint.color = c("#FFD54F")
+                canvas.drawCircle(x, y, size * 0.55f, paint)
+            }
+        }
+    }
 
     override fun onDraw(canvas: Canvas) {
         if (width == 0) return
-        canvas.drawColor(theme.back)
+        drawBackground(canvas)
         for (row in rows) for (key in row) {
             val b = key.box
             canvas.drawBitmap(
@@ -287,7 +328,7 @@ private class FluffyView(c: Context, store: String = "fluffy") : View(c) {
                 shift && key.label.length == 1 -> key.label.uppercase()
                 else -> key.label
             }
-            text.textSize = (if (label.length > 1 && !key.word) 15 else 21) * d
+            text.textSize = (if (label.length > 1 && !key.word) 15 else 21) * d * (0.8f + prefs.getInt("fsize", 2) * 0.1f)
             // soft halo so letters stay readable on the fur
             text.setShadowLayer(4 * d, 0f, 0f, mix(key.color, theme.text, 0f))
             text.color = theme.text
@@ -412,23 +453,56 @@ private fun mix(a: Int, b: Int, t: Float) = Color.rgb(
         (Color.blue(a) + (Color.blue(b) - Color.blue(a)) * t).toInt()
     )
 
-private fun furBitmap(d: Float, w: Int, h: Int, color: Int): Bitmap {
+private fun keyShape(b: RectF, shape: Int, d: Float) = Path().apply {
+    val x = b.centerX()
+    val y = b.centerY()
+    val w = b.width()
+    val h = b.height()
+    when (shape) {
+        1 -> addRoundRect(b, w / 2, w / 2, Path.Direction.CW)
+        2 -> addOval(b, Path.Direction.CW)
+        3 -> addRoundRect(b, 3 * d, 3 * d, Path.Direction.CW)
+        4 -> {
+            for (i in 0..72) {
+                val a = i * 0.08727f
+                val k = 0.93f + 0.09f * cos(a * 8)
+                val px = x + cos(a) * w * 0.54f * k
+                val py = y + sin(a) * h * 0.54f * k
+                if (i == 0) moveTo(px, py) else lineTo(px, py)
+            }
+            close()
+        }
+        5 -> {
+            moveTo(x, b.bottom)
+            cubicTo(b.left - w * 0.25f, y, b.left, b.top - h * 0.15f, x, b.top + h * 0.2f)
+            cubicTo(b.right, b.top - h * 0.15f, b.right + w * 0.25f, y, x, b.bottom)
+            close()
+        }
+        else -> addRoundRect(b, 15 * d, 15 * d, Path.Direction.CW)
+    }
+}
+
+private fun furBitmap(d: Float, w: Int, h: Int, color: Int, shape: Int = 0): Bitmap {
     val pad = 9 * d
     val bitmap = Bitmap.createBitmap(
         (w + pad * 2).toInt(), (h + pad * 2).toInt(), Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap)
     val random = Random(color + w * 31 + h)
     val body = RectF(pad + 2 * d, pad + 2 * d, pad + w - 2 * d, pad + h - 2 * d)
-    val round = 13 * d
+    val outline = keyShape(body, shape, d)
+    val region = Region().apply {
+        setPath(outline, Region(0, 0, bitmap.width, bitmap.height))
+    }
 
     // soft shadow and fuzzy base
     val base = Paint(Paint.ANTI_ALIAS_FLAG)
-    base.maskFilter = BlurMaskFilter(4 * d, BlurMaskFilter.Blur.NORMAL)
-    base.color = 0x55000000
-    canvas.drawRoundRect(RectF(body).apply { offset(0f, 3 * d) }, round, round, base)
-    base.maskFilter = BlurMaskFilter(2.5f * d, BlurMaskFilter.Blur.NORMAL)
+    base.maskFilter = BlurMaskFilter(6 * d, BlurMaskFilter.Blur.NORMAL)
+    base.color = mix(color, Color.WHITE, 0.4f)
+    base.alpha = 150
+    canvas.drawPath(outline, base)
+    base.maskFilter = BlurMaskFilter(3 * d, BlurMaskFilter.Blur.NORMAL)
     base.color = color
-    canvas.drawRoundRect(body, round, round, base)
+    canvas.drawPath(outline, base)
 
     val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -459,6 +533,7 @@ private fun furBitmap(d: Float, w: Int, h: Int, color: Int): Bitmap {
             val x = body.left + d + random.nextFloat() * (body.width() - 2 * d)
             val y = body.top + d + random.nextFloat() * (body.height() - 2 * d)
             val light = (1f - (y - body.top) / body.height()) * 0.35f
+            if (!region.contains(x.toInt(), y.toInt())) return@repeat
             val tint = when (layer) {
                 0 -> mix(color, Color.BLACK, random.nextFloat() * 0.16f)
                 1 -> mix(color, Color.WHITE, light + random.nextFloat() * 0.35f)
@@ -469,18 +544,18 @@ private fun furBitmap(d: Float, w: Int, h: Int, color: Int): Bitmap {
         }
     }
 
-    // wispy tips all around the edge
-    repeat(((w + h) * 2.4f / d).toInt()) {
-        val side = it % 4
-        val t = 0.06f + random.nextFloat() * 0.88f
-        val x = when (side) { 0, 1 -> body.left + t * body.width()
-            2 -> body.left + 2 * d else -> body.right - 2 * d }
-        val y = when (side) { 0 -> body.top + 2 * d
-            1 -> body.bottom - 2 * d else -> body.top + t * body.height() }
-        val out = floatArrayOf(-1.57f, 1.57f, 3.14f, 0f)[side]
-          strand(x, y, out + (random.nextFloat() - 0.5f) * 1.8f,
+    // long soft wisps all around the edge of any shape
+    val edge = PathMeasure(outline, true)
+    val point = FloatArray(2)
+    val count = (edge.length * 1.5f / d).toInt()
+    repeat(count) {
+        edge.getPosTan(edge.length * it / count, point, null)
+        val out = atan2(point[1] - body.centerY(), point[0] - body.centerX())
+        val x = point[0] - cos(out) * 2 * d
+        val y = point[1] - sin(out) * 2 * d
+        strand(x, y, out + (random.nextFloat() - 0.5f) * 2f,
             (4 + random.nextFloat() * 5) * d,
-            mix(color, Color.WHITE, random.nextFloat() * 0.6f), 170)
+            mix(color, Color.WHITE, random.nextFloat() * 0.65f), 165)
     }
     return bitmap
 }
@@ -495,15 +570,16 @@ class SettingsActivity : Activity() {
         val saved = getSharedPreferences("fluffy", Context.MODE_PRIVATE)
         // choices are held in a draft until Apply is tapped
         val prefs = getSharedPreferences("draft", Context.MODE_PRIVATE)
-        prefs.edit()
-            .putInt("theme", saved.getInt("theme", 0))
-            .putInt("pattern", saved.getInt("pattern", 0))
-            .putInt("font", saved.getInt("font", 0))
-            .putInt("size", saved.getInt("size", 1))
-            .putBoolean("numbers", saved.getBoolean("numbers", true))
-            .putBoolean("vibrate", saved.getBoolean("vibrate", true))
-            .putBoolean("suggest", saved.getBoolean("suggest", true))
-            .apply()
+        fun copy(from: SharedPreferences, to: SharedPreferences) {
+            val edit = to.edit()
+            listOf("theme" to 0, "pattern" to 0, "font" to 0, "size" to 1,
+                "bg" to 0, "shape" to 0, "gap" to 2, "fsize" to 2)
+                .forEach { edit.putInt(it.first, from.getInt(it.first, it.second)) }
+            listOf("numbers", "vibrate", "suggest")
+                .forEach { edit.putBoolean(it, from.getBoolean(it, true)) }
+            edit.apply()
+        }
+        copy(saved, prefs)
         val list = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding((16 * d).toInt(), 0, (16 * d).toInt(), (48 * d).toInt())
@@ -564,13 +640,35 @@ class SettingsActivity : Activity() {
         toggle("Number row", "numbers")
         toggle("Vibrate on key press", "vibrate")
         toggle("Word suggestions", "suggest")
-        title("Key height")
-        listOf("Short", "Medium", "Tall").forEachIndexed { i, name ->
-            fur(name, c("#C9A7EE"), ink) {
-                prefs.edit().putInt("size", i).apply()
-                Toast.makeText(this, name + " keys in preview", Toast.LENGTH_SHORT).show()
+        fun choices(heading: String, name: String, options: List<String>) {
+            title(heading)
+            options.forEachIndexed { i, option ->
+                fur(option, c("#C9A7EE"), ink) {
+                    prefs.edit().putInt(name, i).apply()
+                }
             }
         }
+        choices("Backgrounds", "bg", listOf("Theme colour", "Sunset", "Lavender",
+            "Ocean", "Flower garden", "Blossom", "Starry night"))
+        choices("Button shapes", "shape",
+            listOf("Rounded", "Pill", "Oval", "Square", "Flower", "Heart"))
+        fun slider(heading: String, name: String, top: Int, start: Int) {
+            title(heading)
+            list.addView(SeekBar(this).apply {
+                max = top
+                progress = prefs.getInt(name, start)
+                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(bar: SeekBar, value: Int, user: Boolean) {
+                        prefs.edit().putInt(name, value).apply()
+                    }
+                    override fun onStartTrackingTouch(bar: SeekBar) {}
+                    override fun onStopTrackingTouch(bar: SeekBar) {}
+                })
+            })
+        }
+        slider("Keyboard height", "size", 5, 1)
+        slider("Button size", "gap", 4, 2)
+        slider("Letter size", "fsize", 6, 2)
         fur("Clear learned words", c("#FBE3EC"), ink) {
             val edit = saved.edit()
             saved.all.keys.filter { it.startsWith("w_") }.forEach { edit.remove(it) }
@@ -586,15 +684,7 @@ class SettingsActivity : Activity() {
             addView(Button(context).apply {
                 text = "✔ Apply to my keyboard"
                 setOnClickListener {
-                    saved.edit()
-                        .putInt("theme", prefs.getInt("theme", 0))
-                        .putInt("pattern", prefs.getInt("pattern", 0))
-                        .putInt("font", prefs.getInt("font", 0))
-                        .putInt("size", prefs.getInt("size", 1))
-                        .putBoolean("numbers", prefs.getBoolean("numbers", true))
-                        .putBoolean("vibrate", prefs.getBoolean("vibrate", true))
-                        .putBoolean("suggest", prefs.getBoolean("suggest", true))
-                        .apply()
+                    copy(prefs, saved)
                     Toast.makeText(context, "Applied", Toast.LENGTH_SHORT).show()
                 }
             }, LinearLayout.LayoutParams(-1, -2))
