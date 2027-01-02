@@ -215,6 +215,7 @@ private class FluffyView(c: Context, store: String = "fluffy") : View(c) {
         ?.getTextBeforeCursor(30, 0)?.toString()?.takeLastWhile { it.isLetter() } ?: ""
 
     fun suggest() {
+        val start = if (secret()) "" else current()
         if (!prefs.getBoolean("suggest", true)) return
         val last = service.currentInputConnection?.getTextBeforeCursor(30, 0)?.toString()
             ?.trimEnd()?.takeLastWhile { it.isLetter() }?.lowercase() ?: ""
@@ -230,7 +231,6 @@ private class FluffyView(c: Context, store: String = "fluffy") : View(c) {
         val next = if (secret() || previous == null || !prefs.getBoolean("predict", true)) listOf()
             else prefs.all.keys.filter { it.startsWith("n_${previous}_") }
                 .sortedByDescending { prefs.getInt(it, 0) }.map { it.substringAfterLast("_") }
-        val start = if (secret()) "" else current()
         val learned = prefs.all.keys.filter { it.startsWith("w_") }
             .sortedByDescending { prefs.getInt(it, 0) }.map { it.drop(2) }
         val found = (next + learned + common).distinct()
