@@ -75,6 +75,12 @@ private val common = ("the and you that for are with have this not but was can w
 
 private val emojiPages = listOf(
     "😀😂🤣😊😍🥰😘😎🤔😴😭😡🥳😇🙈🙏👍👎👏💪❤💕💔✨🔥🎉🌸🌻🌹🎂",
+    "😃😄😁😆😅🙂😉😋😜🤪😝🤑🤭🤫🤨😐😑😶😏😒🙄😬😌😔😪🤤😷🤒🤕🤢",
+    "🤮🥵🥶🥴😵🤯🤠🥳😕😟🙁😮😯😲😳🥺😦😧😨😰😥😢😱😖😣😞😓😩😫🥱",
+    "👋🤚✋🖖👌🤏🤞🤟🤘🤙👈👉👆👇✊👊🤛🤜🙌👐🤲🤝💅🤳👀👄👶👧👦👩",
+    "💘💝💖💗💓💞💕💟💔🧡💛💚💙💜🤎🖤🤍💯💢💥💫💦💨💬💭💤🎀🎁🎈🎊",
+    "🍏🍐🍊🍋🍌🍈🍒🍑🥭🍍🥥🥝🍅🍆🌽🥕🍞🧀🍗🍔🍟🍕🌭🌮🍜🍝🍣🍦🍪🧁",
+    "🐭🐹🐯🦁🐮🐷🐵🐔🐧🐤🦆🦅🦉🐺🐗🐴🦄🐛🐌🐞🐜🐙🦑🦀🐠🐬🐳🐘🦒🐑",
     "🐶🐱🐰🐻🐼🐨🦊🐸🐥🦋🐝🐢🍎🍓🍇🍉🥑🍰🍩🍫☕⚽🎵📚🚗✈🌈⭐🌙☀"
 ).map { page ->
     page.codePoints().toArray().map { String(Character.toChars(it)) }.chunked(10)
@@ -101,6 +107,13 @@ private val fonts = listOf(
 
 private val patternNames = listOf("Mixed", "Row stripes", "Column stripes", "Checker", "Two-tone", "One colour")
 
+private fun whiteFur(context: Context): Bitmap? = try {
+    val all = context.assets.open("furs.png").use { BitmapFactory.decodeStream(it) }
+    Bitmap.createBitmap(all, all.width / 2, 0, all.width / 4, all.height / 4)
+} catch (e: java.io.IOException) {
+    null
+}
+
 private val themes = listOf(
     Theme(c("#8E3F5F"), intArrayOf(c("#F4A6C0"), c("#FBE3EC"), c("#F3B49B")), c("#4A1F2E")),
     Theme(c("#6B3A86"), intArrayOf(c("#C9A7EE"), c("#F6EFFF"), c("#F2A9DA")), c("#35184A")),
@@ -109,7 +122,13 @@ private val themes = listOf(
     Theme(c("#101433"), intArrayOf(c("#2E3F86"), c("#4B2A6E"), c("#27335F")), c("#FFFFFF")),
     Theme(c("#B23A48"), intArrayOf(c("#FFB3B8"), c("#FFF0F0"), c("#F47C86")), c("#4A0E15")),
     Theme(c("#2E7C8F"), intArrayOf(c("#A8E6EF"), c("#F0FDFF"), c("#BFD7FF")), c("#0E3640")),
-    Theme(c("#222222"), intArrayOf(c("#444444"), c("#555555"), c("#6A4A5A")), c("#FFFFFF"))
+    Theme(c("#000000"), intArrayOf(c("#0C0C0C"), c("#161616"), c("#050505")), c("#FFFFFF")),
+    Theme(c("#8A5A5F"), intArrayOf(c("#F7C6B7"), c("#FBE6DA"), c("#E8A598")), c("#4A2326")),
+    Theme(c("#3B2A22"), intArrayOf(c("#A8E8C8"), c("#8A5A44"), c("#D9F7E8")), c("#1E1410")),
+    Theme(c("#D9705A"), intArrayOf(c("#FFD0B0"), c("#FFF0E0"), c("#FFAE8A")), c("#4A1C0E")),
+    Theme(c("#0B0A2A"), intArrayOf(c("#6A4FD0"), c("#3B6FD8"), c("#B25BD0")), c("#FFFFFF")),
+    Theme(c("#FF5FA2"), intArrayOf(c("#8FE3FF"), c("#FFC2E2"), c("#FFF27A")), c("#5A1140")),
+    Theme(c("#7B6FB0"), intArrayOf(c("#FFD6E8"), c("#D6F0FF"), c("#E8FFD6")), c("#33284D"))
 )
 
 private fun readClips(context: Context): List<String> {
@@ -138,7 +157,7 @@ private class FluffyView(c: Context, store: String = "fluffy") : View(c) {
     private var emoji = -1
     private var panel = 0
     private var clipPage = false
-    private var hint = "😊"
+    private var hint = listOf("😊", "😂", "💕")
     private var words = listOf("I", "the", "you")
     private var rows = listOf<List<Key>>()
     private val cache = HashMap<String, Bitmap>()
@@ -199,14 +218,25 @@ private class FluffyView(c: Context, store: String = "fluffy") : View(c) {
         if (!prefs.getBoolean("suggest", true)) return
         val last = service.currentInputConnection?.getTextBeforeCursor(30, 0)?.toString()
             ?.trimEnd()?.takeLastWhile { it.isLetter() }?.lowercase() ?: ""
-        val icon = if (secret()) "😊" else emojiFor[last] ?: "😊"
+        val mood = mapOf("❤" to "❤😍🥰", "😄" to "😄😁🤗", "😢" to "😢😭🥺", "😂" to "😂🤣😆",
+            "🙏" to "🙏🤲💛", "👋" to "👋🤗😊", "🌞" to "🌞🌻☕", "🌙" to "🌙😴💤", "🎂" to "🎂🎉🎁")
+        val general = listOf("😊😂💕", "🥰👍✨", "😘🙌🌸", "😎🔥💯")
+        val match = emojiFor[last]
+        val set = if (match != null) mood[match] ?: (match + "✨😊") else general[last.length % 4]
+        val icons = set.codePoints().toArray().map { String(Character.toChars(it)) }
+        val before = service.currentInputConnection?.getTextBeforeCursor(60, 0)?.toString()
+            ?.lowercase()?.split(Regex("[^a-z]+"))?.filter { it.isNotEmpty() } ?: listOf()
+        val previous = if (start.isEmpty()) before.lastOrNull() else before.dropLast(1).lastOrNull()
+        val next = if (secret() || previous == null || !prefs.getBoolean("predict", true)) listOf()
+            else prefs.all.keys.filter { it.startsWith("n_${previous}_") }
+                .sortedByDescending { prefs.getInt(it, 0) }.map { it.substringAfterLast("_") }
         val start = if (secret()) "" else current()
         val learned = prefs.all.keys.filter { it.startsWith("w_") }
             .sortedByDescending { prefs.getInt(it, 0) }.map { it.drop(2) }
-        val found = (learned + common).distinct()
+        val found = (next + learned + common).distinct()
             .filter { it.startsWith(start, true) && it != start }.take(3)
-        if (found != words || icon != hint) {
-            hint = icon
+        if (found != words || icons != hint) {
+            hint = icons
             words = found
             build()
         }
@@ -216,6 +246,11 @@ private class FluffyView(c: Context, store: String = "fluffy") : View(c) {
         val word = current().lowercase()
         if (word.length < 3 || secret() || !prefs.getBoolean("suggest", true)) return
         prefs.edit().putInt("w_$word", prefs.getInt("w_$word", 0) + 1).apply()
+        val previous = service.currentInputConnection?.getTextBeforeCursor(60, 0)?.toString()
+            ?.lowercase()?.split(Regex("[^a-z]+"))?.filter { it.isNotEmpty() }
+            ?.dropLast(1)?.lastOrNull() ?: return
+        val pair = "n_${previous}_$word"
+        prefs.edit().putInt(pair, prefs.getInt(pair, 0) + 1).apply()
     }
 
     // text copied in the last minute and not yet pasted
@@ -234,7 +269,9 @@ private class FluffyView(c: Context, store: String = "fluffy") : View(c) {
                 words.take(2).map { w -> Key(w, 2.5f, true) }
         }
         prefs.getBoolean("suggest", true) ->
-            listOf(Key("☰")) + words.map { Key(it, 3f, true) } + Key(hint, 1.5f)
+            listOf(Key("☰")) + words.map { Key(it, 3f, true) } +
+                if (prefs.getBoolean("emojis", true)) hint.map { Key(it, 1.2f, true, it) }
+                else listOf(Key("😊"))
         else -> listOf(Key("☰"), Key("😊"))
     }
 
@@ -352,13 +389,7 @@ private class FluffyView(c: Context, store: String = "fluffy") : View(c) {
     }
 
     // Draws one furry key once, then reuses the picture
-    private val texture: Bitmap? by lazy {
-        try {
-            context.assets.open("fur.png").use { BitmapFactory.decodeStream(it) }
-        } catch (e: java.io.IOException) {
-            null
-        }
-    }
+    private val texture: Bitmap? by lazy { whiteFur(context) }
 
     // tints the fur picture; wide keys stretch only their middle
     private fun pictureKey(fur: Bitmap, w: Int, h: Int, color: Int): Bitmap {
@@ -456,16 +487,32 @@ private class FluffyView(c: Context, store: String = "fluffy") : View(c) {
         return out
     }
 
+    // trims a picture key to the chosen button shape
+    private fun shaped(key: Bitmap, w: Int, h: Int, shape: Int): Bitmap {
+        if (shape == 0) return key
+        val pad = 9 * d
+        val mask = Bitmap.createBitmap(key.width, key.height, Bitmap.Config.ARGB_8888)
+        val edge = Paint(Paint.ANTI_ALIAS_FLAG)
+        edge.maskFilter = BlurMaskFilter(2 * d, BlurMaskFilter.Blur.NORMAL)
+        val body = RectF(pad - d, pad - d, pad + w + d, pad + h + d)
+        Canvas(mask).drawPath(keyShape(body, shape, d), edge)
+        val trim = Paint()
+        trim.xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
+        Canvas(key).drawBitmap(mask, 0f, 0f, trim)
+        return key
+    }
+
     private fun furKey(w: Int, h: Int, color: Int, tile: Int): Bitmap {
+        val cut = prefs.getInt("shape", 0)
         val all = sheet
         if (tile >= 0 && all != null)
-            return cache.getOrPut("$w,$h,t$tile") {
-                if (tile < 16) tileKey(all, w, h, tile) else paintedKey(all, w, h, tile - 16)
+            return cache.getOrPut("$w,$h,t$tile,$cut") {
+                shaped(if (tile < 16) tileKey(all, w, h, tile) else paintedKey(all, w, h, tile - 16), w, h, cut)
             }
         val shape = prefs.getInt("shape", 0)
         return cache.getOrPut("$w,$h,$color,$shape") {
             val picture = texture
-            if (shape == 0 && picture != null) pictureKey(picture, w, h, color)
+            if (picture != null) shaped(pictureKey(picture, w, h, color), w, h, shape)
             else furBitmap(d, w, h, color, shape)
         }
     }
@@ -510,8 +557,8 @@ private class FluffyView(c: Context, store: String = "fluffy") : View(c) {
 
     // one pair of decorations for each theme, in the same order as the themes
     private val styles = listOf(
-        "" to "", "🦋" to "💜", "🍰" to "🍓", "🍀" to "🐝",
-        "🌙" to "⭐", "❤️" to "🌹", "☁️" to "🌈", "🐾" to "✨")
+        "🎀" to "💗", "🦋" to "💜", "🍰" to "🍓", "🍀" to "🐝",
+        "🌙" to "⭐", "❤️" to "🌹", "☁️" to "🌈", "🎀" to "🤍", "💎" to "🌸", "🍫" to "🍃", "🍑" to "🧸", "🪐" to "💫", "🍭" to "🧁", "🦄" to "🌈")
 
     private fun emojiAt(canvas: Canvas, mark: String, x: Float, y: Float, size: Float, alpha: Int) {
         petal.color = Color.BLACK
@@ -522,57 +569,8 @@ private class FluffyView(c: Context, store: String = "fluffy") : View(c) {
     }
 
     private fun decorate(canvas: Canvas, which: Int, x: Float, y: Float, size: Float) {
-        if (themeIndex == 0) {
-            if (which == 0) sunflower(canvas, x, y, size) else rose(canvas, x, y, size)
-        } else {
-            val pair = styles[themeIndex]
-            emojiAt(canvas, if (which == 0) pair.first else pair.second, x, y, size, 255)
-        }
-    }
-
-    private var photoPath = ""
-    private var photo: Bitmap? = null
-
-    private fun drawExtra(canvas: Canvas, bg: Int) {
-        if (bg == 12) {
-            val path = prefs.getString("photo", "") ?: ""
-            if (path != photoPath) {
-                photoPath = path
-                photo = BitmapFactory.decodeFile(path)
-            }
-            val picture = photo ?: return
-            // fill the keyboard without stretching the picture
-            val scale = maxOf(width.toFloat() / picture.width, height.toFloat() / picture.height)
-            val w = picture.width * scale
-            val h = picture.height * scale
-            canvas.drawBitmap(picture, null,
-                RectF((width - w) / 2, (height - h) / 2, (width + w) / 2, (height + h) / 2),
-                Paint(Paint.FILTER_BITMAP_FLAG))
-            return
-        }
-        val colours = when (bg) {
-            7 -> listOf("#FFECD2", "#FCB69F", "#E8A87C")
-            8 -> listOf("#E0FFF4", "#A8EDEA", "#FED6E3")
-            9 -> listOf("#41295A", "#8E2D6B", "#2F0743")
-            10 -> listOf("#FFD1DC", "#FF9BB8", "#E86A92")
-            else -> listOf("#C3B1FF", "#9AD0F5", "#B5F0D0")
-        }.map { c(it) }.toIntArray()
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        paint.shader = LinearGradient(0f, 0f, width.toFloat(), height.toFloat(),
-            colours, null, Shader.TileMode.CLAMP)
-        canvas.drawPaint(paint)
-        if (bg < 10) return
-        val gap = 34 * d
-        for (row in 0..(height / gap).toInt()) for (col in 0..(width / gap).toInt()) {
-            val x = col * gap + (row % 2) * gap / 2
-            val y = row * gap
-            if (bg == 10) emojiAt(canvas, "🤍", x, y, 7 * d, 150)
-            else {
-                petal.color = Color.WHITE
-                petal.alpha = 130
-                canvas.drawCircle(x, y, 6 * d, petal)
-            }
-        }
+        val pair = styles[themeIndex]
+        emojiAt(canvas, if (which == 0) pair.first else pair.second, x, y, size, 255)
     }
 
     private fun drawBackground(canvas: Canvas) {
@@ -580,7 +578,7 @@ private class FluffyView(c: Context, store: String = "fluffy") : View(c) {
         canvas.drawColor(theme.back)
         if (bg == 0) {
             listOf(0.12f to 0.3f, 0.62f to 0.52f, 0.35f to 0.9f, 0.9f to 0.75f).forEach {
-                emojiAt(canvas, if (themeIndex == 0) "🌸" else styles[themeIndex].second,
+                emojiAt(canvas, styles[themeIndex].second,
                     it.first * width, it.second * height, 10 * d, 110)
             }
             return
@@ -675,6 +673,61 @@ private class FluffyView(c: Context, store: String = "fluffy") : View(c) {
                 }
             }
         }
+        drawEffects(canvas)
+    }
+
+    private class Spark(val x: Float, val y: Float, val mark: String, val drift: Float, val born: Long)
+
+    private val sparks = mutableListOf<Spark>()
+    private var bubble = ""
+    private var bubbleBox = RectF()
+    private var bubbleUntil = 0L
+    private val effects = listOf(listOf(), listOf("🌸", "🌼", "🌺"), listOf("😘", "💋", "🥰"),
+        listOf("💖", "💕", "❤️"), listOf("✨", "⭐", "🌟"), listOf("🌸", "😘", "💖", "✨", "🦋"))
+
+    private fun celebrate(key: Key) {
+        val now = System.currentTimeMillis()
+        if (prefs.getBoolean("popup", true) && key.label.length == 1 && !key.word && !secret()) {
+            bubble = if (shift) key.label.uppercase() else key.label
+            bubbleBox = RectF(key.box)
+            bubbleUntil = now + 250
+        }
+        val chosen = prefs.getInt("effect", 6)
+        val marks = if (chosen < 6) effects[chosen]
+            else listOf(styles[themeIndex].first, styles[themeIndex].second)
+        if (marks.isNotEmpty()) {
+            repeat(3) {
+                sparks.add(Spark(key.box.centerX(), key.box.top, marks.random(),
+                    (it - 1) * 18 * d, now))
+            }
+            while (sparks.size > 30) sparks.removeAt(0)
+        }
+        invalidate()
+    }
+
+    private fun drawEffects(canvas: Canvas) {
+        val now = System.currentTimeMillis()
+        sparks.removeAll { now - it.born > 600 }
+        for (spark in sparks) {
+            val t = (now - spark.born) / 600f
+            emojiAt(canvas, spark.mark, spark.x + spark.drift * t, spark.y - 55 * d * t,
+                (6 + 4 * t) * d, (255 * (1 - t)).toInt())
+        }
+        if (now < bubbleUntil) {
+            val x = bubbleBox.centerX()
+            val y = maxOf(bubbleBox.top - 26 * d, 28 * d)
+            petal.color = Color.WHITE
+            canvas.drawCircle(x, y, 27 * d, petal)
+            petal.color = c("#4A1F2E")
+            petal.textSize = 30 * d
+            petal.textAlign = Paint.Align.CENTER
+            canvas.drawText(bubble, x, y + 11 * d, petal)
+        }
+        if (sparks.isNotEmpty() || now < bubbleUntil) postInvalidateOnAnimation()
+        else if (bubble.isNotEmpty()) {
+            bubble = ""
+            invalidate()
+        }
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
@@ -687,6 +740,7 @@ private class FluffyView(c: Context, store: String = "fluffy") : View(c) {
                 val key = rows.flatten().firstOrNull { it.box.contains(x, y) }
                 if (key != null) {
                     if (prefs.getBoolean("vibrate", true)) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    celebrate(key)
                     if (key.paste != null) {
                         service.currentInputConnection?.commitText(key.paste, 1)
                         context.getSharedPreferences("clips", Context.MODE_PRIVATE)
@@ -927,6 +981,16 @@ class SettingsActivity : Activity() {
     private var watcher: SharedPreferences.OnSharedPreferenceChangeListener? = null
 
     // keeps a smaller private copy of the chosen picture
+    private fun keep(picture: Bitmap) {
+            val inUse = getSharedPreferences("fluffy", Context.MODE_PRIVATE).getString("photo", "")
+            filesDir.listFiles()?.filter { it.name.startsWith("bg_") && it.path != inUse }
+                ?.forEach { it.delete() }
+            val file = java.io.File(filesDir, "bg_${System.currentTimeMillis()}.jpg")
+            file.outputStream().use { picture.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+            getSharedPreferences("draft", Context.MODE_PRIVATE).edit()
+                .putString("photo", file.path).putInt("bg", 12).apply()
+    }
+
     override fun onActivityResult(request: Int, result: Int, data: Intent?) {
         super.onActivityResult(request, result, data)
         val uri = data?.data ?: return
@@ -939,13 +1003,13 @@ class SettingsActivity : Activity() {
             val picture = contentResolver.openInputStream(uri)?.use {
                 BitmapFactory.decodeStream(it, null, options)
             } ?: return
-            val inUse = getSharedPreferences("fluffy", Context.MODE_PRIVATE).getString("photo", "")
-            filesDir.listFiles()?.filter { it.name.startsWith("bg_") && it.path != inUse }
-                ?.forEach { it.delete() }
-            val file = java.io.File(filesDir, "bg_${System.currentTimeMillis()}.jpg")
-            file.outputStream().use { picture.compress(Bitmap.CompressFormat.JPEG, 90, it) }
-            getSharedPreferences("draft", Context.MODE_PRIVATE).edit()
-                .putString("photo", file.path).putInt("bg", 12).apply()
+            val crop = CropView(this, picture)
+            android.app.AlertDialog.Builder(this)
+                .setTitle("Drag and pinch to crop")
+                .setView(crop)
+                .setPositiveButton("Use picture") { _, _ -> keep(crop.result()) }
+                .setNegativeButton("Cancel", null)
+                .show()
         } catch (e: Exception) {
             Toast.makeText(this, "Could not open that picture", Toast.LENGTH_SHORT).show()
         }
@@ -960,9 +1024,9 @@ class SettingsActivity : Activity() {
         fun copy(from: SharedPreferences, to: SharedPreferences) {
             val edit = to.edit()
             listOf("theme" to 0, "pattern" to 0, "font" to 0, "size" to 1,
-                "fur" to 0, "bg" to 0, "shape" to 0, "gap" to 2, "fsize" to 2)
+                "fur" to 0, "bg" to 0, "shape" to 0, "gap" to 2, "fsize" to 2, "effect" to 6)
                 .forEach { edit.putInt(it.first, from.getInt(it.first, it.second)) }
-            listOf("numbers", "vibrate", "suggest")
+            listOf("numbers", "vibrate", "suggest", "popup", "emojis", "predict")
                 .forEach { edit.putBoolean(it, from.getBoolean(it, true)) }
             edit.putString("photo", from.getString("photo", ""))
             edit.apply()
@@ -977,12 +1041,15 @@ class SettingsActivity : Activity() {
             textSize = 20f
             setPadding(0, (16 * d).toInt(), 0, (8 * d).toInt())
         })
+        val white = whiteFur(this)
         fun fur(t: String, color: Int, ink: Int, click: () -> Unit) =
             list.addView(Button(this).apply {
                 text = t
                 setTextColor(ink)
-                background = BitmapDrawable(resources,
-                    furBitmap(d, (300 * d).toInt(), (48 * d).toInt(), color))
+                background = if (white == null) android.graphics.drawable.ColorDrawable(color)
+                    else BitmapDrawable(resources, white).apply {
+                        colorFilter = PorterDuffColorFilter(color, PorterDuff.Mode.MULTIPLY)
+                    }
                 setOnClickListener { click() }
             }, LinearLayout.LayoutParams(-1, (60 * d).toInt()))
         val pink = c("#F4A6C0")
@@ -997,7 +1064,7 @@ class SettingsActivity : Activity() {
                 .showInputMethodPicker()
         }
         title("Themes")
-        val names = listOf("Pink", "Purple", "Cream", "Green", "Navy", "Red", "Sky", "Black")
+        val names = listOf("Pink", "Purple", "Cream", "Green", "Navy", "Red", "Sky", "Pure black", "Rose gold", "Mint choc", "Peach", "Galaxy", "Bubblegum", "Unicorn")
         themes.forEachIndexed { i, theme ->
             fur(names[i], theme.fur[0], theme.text) {
                 prefs.edit().putInt("theme", i).apply()
@@ -1028,6 +1095,8 @@ class SettingsActivity : Activity() {
         toggle("Number row", "numbers")
         toggle("Vibrate on key press", "vibrate")
         toggle("Word suggestions", "suggest")
+        toggle("Predict the next word", "predict")
+        toggle("Emoji suggestions", "emojis")
         fun choices(heading: String, name: String, options: List<String>) {
             title(heading)
             options.forEachIndexed { i, option ->
@@ -1042,6 +1111,9 @@ class SettingsActivity : Activity() {
             "Brown patches", "Mix of all", "Cherry red", "Teal", "Gold", "Lilac", "Galaxy",
             "Black cherry", "Sunset glow", "Mermaid", "Candy stripes", "Polka dots",
             "Cotton candy", "Peacock"))
+        choices("Tap effects", "effect",
+            listOf("Off", "Flowers", "Kisses", "Hearts", "Sparkles", "Mix", "Match my theme"))
+        toggle("Show the letter when pressed", "popup")
         choices("Backgrounds", "bg", listOf("Theme colour", "Sunset", "Lavender",
             "Ocean", "Flower garden", "Blossom", "Starry night", "Peach gold", "Mint dream", "Berry night",
             "Sweet hearts", "Pastel dots"))
@@ -1069,7 +1141,7 @@ class SettingsActivity : Activity() {
         slider("Letter size", "fsize", 6, 2)
         fur("Clear learned words", c("#FBE3EC"), ink) {
             val edit = saved.edit()
-            saved.all.keys.filter { it.startsWith("w_") }.forEach { edit.remove(it) }
+            saved.all.keys.filter { it.startsWith("w_") || it.startsWith("n_") }.forEach { edit.remove(it) }
             edit.apply()
         }
         val sample = FluffyView(this, "draft")
@@ -1089,5 +1161,63 @@ class SettingsActivity : Activity() {
             addView(ScrollView(context).apply { addView(list) },
                 LinearLayout.LayoutParams(-1, 0, 1f))
         })
+    }
+}
+
+private class CropView(context: Context, private val picture: Bitmap) : View(context) {
+    private var zoom = 1f
+    private var moveX = 0f
+    private var moveY = 0f
+    private var lastX = 0f
+    private var lastY = 0f
+    private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
+    private val pinch = android.view.ScaleGestureDetector(context,
+        object : android.view.ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            override fun onScale(g: android.view.ScaleGestureDetector): Boolean {
+                zoom = (zoom * g.scaleFactor).coerceIn(1f, 5f)
+                invalidate()
+                return true
+            }
+        })
+
+    override fun onMeasure(widthSpec: Int, heightSpec: Int) {
+        val w = MeasureSpec.getSize(widthSpec)
+        setMeasuredDimension(w, (w / 1.55f).toInt())
+    }
+
+    // the picture always covers the whole frame
+    private fun place(): RectF {
+        val scale = maxOf(width.toFloat() / picture.width, height.toFloat() / picture.height) * zoom
+        val w = picture.width * scale
+        val h = picture.height * scale
+        moveX = moveX.coerceIn(-(w - width) / 2, (w - width) / 2)
+        moveY = moveY.coerceIn(-(h - height) / 2, (h - height) / 2)
+        val left = (width - w) / 2 + moveX
+        val top = (height - h) / 2 + moveY
+        return RectF(left, top, left + w, top + h)
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        canvas.drawBitmap(picture, null, place(), paint)
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        parent.requestDisallowInterceptTouchEvent(true)
+        pinch.onTouchEvent(event)
+        if (event.actionMasked == MotionEvent.ACTION_MOVE && event.pointerCount == 1 &&
+            !pinch.isInProgress) {
+            moveX += event.x - lastX
+            moveY += event.y - lastY
+            invalidate()
+        }
+        lastX = event.x
+        lastY = event.y
+        return true
+    }
+
+    fun result(): Bitmap {
+        val out = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        draw(Canvas(out))
+        return out
     }
 }
